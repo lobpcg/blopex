@@ -1090,6 +1090,10 @@ for iterationNumber=1:maxIterations
         
     end
     
+    % Failure of the small dense solve. MATLAB's eig gives no failure
+    % signal. SciPy catches LinAlgError: if the [X R P] solve fails it
+    % redoes the step with [X R], and if the [X R] solve fails it stops
+    % (scipy/sparse/linalg/_eigen/lobpcg/lobpcg.py on main, lines 881-913).
     [gramA,gramB]=eig(gramA,gramB);
     lambda=diag(gramB(1:blockSize,1:blockSize));
     coordX=gramA(:,1:blockSize);
