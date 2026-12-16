@@ -12,6 +12,13 @@ Each benchmark automatically prioritizes the parent [`lobpcg/`](../README.md) di
 - [`benchmark_lobpcg_attainable_accuracy.m`](benchmark_lobpcg_attainable_accuracy.m):
   - Runs 16 cases across `[49 50 51]` and `[50 50 50]`, block sizes `4` and `19`, `double` and `single` precision, and unpreconditioned vs. `ichol`-preconditioned modes with `tolerance = 0`.
   - Records final eigenvalue, subspace, residual, and orthogonality errors alongside pre-stagnation best-trajectory residual norms (`minMaxResidualNorm`, `bestResidualIteration`) and $\log_{10}$ (`dex`) deltas against the saved baseline.
+- [`benchmark_lobpcg_constraints.m`](benchmark_lobpcg_constraints.m):
+  - Benchmarks `lobpcg` under non-invariant linear constraints $Y^* B x = 0$ across four problem families (18 cases total):
+    1. `laplacian_2d_constrained` (grid `[30 32]`, $n = 960$, $m \in \{4, 10\}$, $s = 4$): 2-D Dirichlet Laplacian with polynomial constraints `[1, x, y, x*y]`, unpreconditioned vs. MIC(0) preconditioned against exact dense `eig(Q'*A*Q)`.
+    2. `generalized_fem_constrained` (grid `[30 32]`, $n = 960$, $m \in \{4, 10\}$, $s = 4$): 2-D Q1 FEM stiffness $A$ and non-diagonal consistent mass matrix $B$, unpreconditioned vs. MIC(0)(A) preconditioned against exact dense `eig(Q'*A*Q, Q'*B*Q)`.
+    3. `laplacian_3d_constrained` (grid `[24 25 26]`, $n = 15{,}600$, $m \in \{4, 10\}$, $s = 4$): 3-D Dirichlet Laplacian with polynomial constraints `[1, x, y, z]`, unpreconditioned vs. MIC(0) preconditioned with cross-solver eigenvalue agreement verification.
+    4. `mikota_constrained` ($n \in \{256, 512\}$, $m = 6$, $s = 3$): generalized `MikotaPair` with polynomial constraints `[1, t, t^2]` and a `single`-precision tridiagonal Cholesky preconditioner, comparing sparse and matrix-free `lobpcg` against exact projected dense `eig`.
+  - Gates every run on convergence (`failureFlag == 0`), projected residual norm, normalized constraint violation $\| \hat{Y}^* B X \|_F$, $B$-orthonormality $\| X^* B X - I \|_F$, and eigenvalue accuracy before reporting speedups.
 - [`benchmark_lobpcg_solvers.m`](benchmark_lobpcg_solvers.m):
   - Head-to-head accuracy-gated comparison of `lobpcg` (both sparse matrix and matrix-free function-handle forms) against built-in `eigs` and dense `eig` on three ill-conditioned benchmark families adapted from SciPy's `sparse_linalg_lobpcg.py`:
     1. `MikotaPair` ($n \in \{128, 256, 512, 1024, 2048\}$, $m = 10$): generalized pair with exact eigenvalues $1^2, \dots, m^2$ and `single`-precision tridiagonal Cholesky preconditioning for `lobpcg`.
@@ -31,6 +38,12 @@ Each benchmark automatically prioritizes the parent [`lobpcg/`](../README.md) di
 ```powershell
 & 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
   -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
+  -batch 'benchmark_lobpcg_constraints'
+```
+
+```powershell
+& 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
+  -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
   -batch 'benchmark_lobpcg_solvers'
 ```
 
@@ -47,6 +60,13 @@ Each benchmark automatically prioritizes the parent [`lobpcg/`](../README.md) di
 ```
 
 ### GNU Octave
+```powershell
+& 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
+  --quiet `
+  --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/benchmarks' `
+  --eval 'benchmark_lobpcg_constraints'
+```
+
 ```powershell
 & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
   --quiet `

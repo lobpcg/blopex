@@ -22,14 +22,18 @@
 % These eight combinations across three value types produce 24 serial test
 % cases, plus 6 mixed-format and mixed-precision cases (sparse/handle
 % operator mixes, double/single input mixes, complex A with real B, and
-% single-precision complex inputs). Function-handle and character-name
+% single-precision complex inputs), plus 5 non-invariant generalized
+% constraint cases (non-scalar tridiagonal SPD B, T = A^-1, and 2-column
+% non-invariant Y across double full, double all-sparse, function-handle,
+% single full, and complex full formats). Function-handle and character-name
 % helpers support the same numeric type as the tested inputs.
 %
 % CODISTRIBUTED COMBINATIONS
 % When Parallel Computing Toolbox is installed and licensed, the script
 % starts a two-worker local pool if needed and tests double-precision
-% codistributed A only, B only, X only, Y only, and all four inputs
-% together. It closes only a pool that it created.
+% codistributed A only, B only, X only, Y only, all four inputs together,
+% and an all-codistributed non-invariant generalized constraint problem.
+% It closes only a pool that it created.
 %
 % VALIDATION
 % Every result is sorted by eigenvalue and its eigenvector phases are
@@ -96,9 +100,11 @@ precisionNames = {'double', 'single', 'complex'};
 sparseFields = {'operatorA', 'operatorB', 'initialVectors', 'constraints'};
 resultsPerPrecision = 1 + numel(sparseFields) + 3;
 mixedCaseCount = 6;
+nonInvariantCaseCount = 5;
 emptyResult = struct('name', '', 'passed', false, 'skipped', false, 'message', '');
 results = repmat(emptyResult, 1, ...
-    numel(precisionNames) * resultsPerPrecision + mixedCaseCount + 1);
+    numel(precisionNames) * resultsPerPrecision + mixedCaseCount + ...
+    nonInvariantCaseCount + 1);
 resultIndex = 0;
 for precisionIndex = 1:numel(precisionNames)
     precisionName = precisionNames{precisionIndex};
@@ -216,10 +222,54 @@ results(resultIndex) = run_case('single complex full numeric inputs', ...
     singleComplexInputs.preconditioner), ...
     reference, parameters.singleComparisonTolerance));
 
+% Non-invariant generalized constraint combinations (non-scalar SPD B, T = A^-1).
+nonInvDouble = make_non_invariant_inputs('double', initialReal, ...
+    initialImaginary, parameters);
+nonInvReference = solve_lobpcg(nonInvDouble, nonInvDouble.operatorA, ...
+    nonInvDouble.operatorB, nonInvDouble.preconditioner);
+assert_expected_non_invariant_solution(nonInvReference, nonInvDouble, parameters);
+
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('non-invariant generalized double full inputs', ...
+    @() assert_consistent(solve_lobpcg(nonInvDouble, nonInvDouble.operatorA, ...
+    nonInvDouble.operatorB, nonInvDouble.preconditioner), ...
+    nonInvReference, parameters.comparisonTolerance));
+
+nonInvSparse = sparse_all_numeric_inputs(nonInvDouble);
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('non-invariant generalized double all sparse inputs', ...
+    @() assert_consistent(solve_lobpcg(nonInvSparse, nonInvSparse.operatorA, ...
+    nonInvSparse.operatorB, nonInvSparse.preconditioner), ...
+    nonInvReference, parameters.comparisonTolerance));
+
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('non-invariant generalized function-handle operators', ...
+    @() assert_consistent(solve_lobpcg(nonInvDouble, ...
+    @(vectors) nonInvDouble.operatorA * vectors, ...
+    @(vectors) nonInvDouble.operatorB * vectors, nonInvDouble.preconditioner), ...
+    nonInvReference, parameters.comparisonTolerance));
+
+nonInvSingle = make_non_invariant_inputs('single', initialReal, ...
+    initialImaginary, parameters);
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('non-invariant generalized single full inputs', ...
+    @() assert_consistent(solve_lobpcg(nonInvSingle, nonInvSingle.operatorA, ...
+    nonInvSingle.operatorB, nonInvSingle.preconditioner), ...
+    nonInvReference, parameters.singleComparisonTolerance));
+
+nonInvComplex = make_non_invariant_inputs('complex', initialReal, ...
+    initialImaginary, parameters);
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('non-invariant generalized complex full inputs', ...
+    @() assert_consistent(solve_lobpcg(nonInvComplex, nonInvComplex.operatorA, ...
+    nonInvComplex.operatorB, nonInvComplex.preconditioner), ...
+    nonInvReference, parameters.comparisonTolerance));
+
 resultIndex = resultIndex + 1;
 if has_parallel_support()
     results(resultIndex) = run_case('codistributed matrix and vector inputs', ...
-        @() verify_codistributed_inputs(referenceInputs, reference));
+        @() verify_codistributed_inputs(referenceInputs, reference, ...
+        nonInvDouble, nonInvReference));
 else
     results(resultIndex) = skip_case('codistributed matrix and vector inputs', ...
         'Parallel Computing Toolbox is unavailable');
@@ -362,19 +412,93 @@ function result = normalize_result(vectors, values, failureFlag, inputs)
     end
     operatorA = mygather(inputs.operatorA);
     operatorB = mygather(inputs.operatorB);
+    constraints = mygather(inputs.constraints);
     operatorAVectors = operatorA * vectors;
     operatorBVectors = operatorB * vectors;
     % bsxfun preserves compatibility with MATLAB releases before implicit expansion.
     scaledOperatorBVectors = bsxfun(@times, operatorBVectors, values');
     residuals = operatorAVectors - scaledOperatorBVectors;
-    residualScale = max([norm(operatorAVectors, 'fro'), ...
-        norm(scaledOperatorBVectors, 'fro'), eps(class(values))]);
-    relativeResidualNorm = norm(residuals, 'fro') / residualScale;
+    if ~isempty(constraints)
+        operatorBConstraints = double(operatorB) * double(constraints);
+        [orthoBasis, ~] = qr(operatorBConstraints, 0);
+        residualsDouble = double(residuals);
+        for pass = 1:2
+            residualsDouble = residualsDouble - ...
+                orthoBasis * (orthoBasis' * residualsDouble);
+        end
+        residuals = residualsDouble;
+        normConstraints = bsxfun(@rdivide, double(constraints), ...
+            sqrt(sum(abs(double(constraints)).^2, 1)));
+        constraintLeak = norm(normConstraints' * double(operatorBVectors), 'fro');
+        constraintLimit = inputs.relativeResidualToleranceFactor * ...
+            inputs.comparisonTolerance;
+        assert(constraintLeak <= constraintLimit, ...
+            'Constraint violation ||Y''*B*X||_F = %.3e exceeds %.3e.', ...
+            constraintLeak, constraintLimit);
+    end
+    residualScale = max([norm(double(operatorAVectors), 'fro'), ...
+        norm(double(scaledOperatorBVectors), 'fro'), eps(class(values))]);
+    relativeResidualNorm = norm(double(residuals), 'fro') / residualScale;
     result = struct('vectors', double(vectors), 'values', double(values), ...
         'failureFlag', failureFlag, ...
         'relativeResidualNorm', double(relativeResidualNorm), ...
         'relativeResidualToleranceFactor', ...
         inputs.relativeResidualToleranceFactor);
+end
+
+function inputs = make_non_invariant_inputs(precisionName, initialReal, ...
+        initialImaginary, parameters)
+    matrixSize = size(initialReal, 1);
+    diagonal = (1:matrixSize)';
+    offDiag = 0.15 * ones(matrixSize - 1, 1);
+    baseA = diag(diagonal);
+    baseB = diag(1 + diagonal / matrixSize) + diag(offDiag, 1) + diag(offDiag, -1);
+    baseY = [ones(matrixSize, 1), linspace(-1, 1, matrixSize)'];
+    switch precisionName
+        case 'double'
+            inputs.operatorA = baseA;
+            inputs.operatorB = baseB;
+            inputs.initialVectors = initialReal;
+            inputs.constraints = baseY;
+            inputs.diagonal = diagonal;
+            inputs.residualTolerance = parameters.doubleResidualTolerance;
+        case 'single'
+            inputs.operatorA = single(baseA);
+            inputs.operatorB = single(baseB);
+            inputs.initialVectors = single(initialReal);
+            inputs.constraints = single(baseY);
+            inputs.diagonal = single(diagonal);
+            inputs.residualTolerance = single(parameters.singleResidualTolerance);
+        case 'complex'
+            inputs.operatorA = complex(baseA);
+            inputs.operatorB = complex(baseB);
+            inputs.initialVectors = complex(initialReal, initialImaginary);
+            inputs.constraints = complex(baseY);
+            inputs.diagonal = complex(diagonal);
+            inputs.residualTolerance = parameters.doubleResidualTolerance;
+        otherwise
+            error('LOBPCG:test:UnknownPrecision', ...
+                'Unknown precision %s.', precisionName);
+    end
+    inputs.preconditioner = @format_preconditioner;
+    inputs.maxIterations = parameters.maxIterations;
+    inputs.expectedClass = class(inputs.initialVectors);
+    inputs.expectsComplex = strcmp(precisionName, 'complex');
+    inputs.comparisonTolerance = tolerance_for(precisionName, parameters);
+    inputs.relativeResidualToleranceFactor = parameters.relativeResidualToleranceFactor;
+    inputs.quietVerbosity = parameters.quietVerbosity;
+    inputs.parallelWorkerCount = parameters.parallelWorkerCount;
+end
+
+function assert_expected_non_invariant_solution(result, inputs, parameters)
+    assert(result.failureFlag == 0, ...
+        'Non-invariant generalized reference problem did not converge.');
+    nullBasis = null((inputs.operatorB * inputs.constraints)');
+    exactValues = sort(real(eig( ...
+        nullBasis' * inputs.operatorA * nullBasis, ...
+        nullBasis' * inputs.operatorB * nullBasis)));
+    expectedValues = exactValues(1:parameters.blockSize);
+    assert_close(result.values, expectedValues, parameters.referenceTolerance);
 end
 
 function value = mygather(value)
@@ -407,7 +531,8 @@ function assert_numerically_consistent(result, reference, tolerance)
         result.relativeResidualNorm, residualLimit);
 end
 
-function verify_codistributed_inputs(referenceInputs, reference)
+function verify_codistributed_inputs(referenceInputs, reference, ...
+        nonInvInputs, nonInvReference)
     if ~has_parallel_support()
         fprintf('SKIP: Parallel Computing Toolbox is unavailable.\n');
         return
@@ -446,6 +571,19 @@ function verify_codistributed_inputs(referenceInputs, reference)
         'All-codistributed inputs failed to converge.');
     assert_numerically_consistent(result, reference, ...
         referenceInputs.comparisonTolerance);
+
+    nonInvCandidate = nonInvInputs;
+    nonInvCandidate.operatorA = codistributed(nonInvCandidate.operatorA);
+    nonInvCandidate.operatorB = codistributed(nonInvCandidate.operatorB);
+    nonInvCandidate.initialVectors = codistributed(nonInvCandidate.initialVectors);
+    nonInvCandidate.constraints = codistributed(nonInvCandidate.constraints);
+    nonInvResult = solve_lobpcg(nonInvCandidate, nonInvCandidate.operatorA, ...
+        nonInvCandidate.operatorB, nonInvCandidate.preconditioner);
+    print_codistributed_result('non-invariant all inputs', nonInvResult);
+    assert(nonInvResult.failureFlag == 0, ...
+        'All-codistributed non-invariant inputs failed to converge.');
+    assert_numerically_consistent(nonInvResult, nonInvReference, ...
+        nonInvInputs.comparisonTolerance);
     clear poolCleanup
 end
 

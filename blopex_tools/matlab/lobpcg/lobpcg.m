@@ -219,9 +219,6 @@ if exist("gather", "file") == 2 || exist("gather", "builtin") == 5
 else
     mygather=@(x)x;
 end
-% constants
-CONVENTIONAL_CONSTRAINTS = 1;
-SYMMETRIC_CONSTRAINTS = 2;
 %Initial settings
 failureFlag = 1;
 if nargin < 2
@@ -385,66 +382,147 @@ if verbosityLevel
         residualTolerance,maxIterations)
 end
 %constraints preprocessing
-if isempty(blockVectorY)
-    constraintStyle = 0;
-else
-    %    constraintStyle = SYMMETRIC_CONSTRAINTS; % more accurate?
-    constraintStyle = CONVENTIONAL_CONSTRAINTS;
-end
-if constraintStyle == CONVENTIONAL_CONSTRAINTS
-    
-    if isempty(operatorB)
-        gramY = mygather(blockVectorY'*blockVectorY);
+% Constraint subspace is S = {x : Y'*B*x = 0} = C^\perp where C = B*Y (or Y).
+% Primal vectors X are projected B-orthogonally onto S via P_B.
+% Dual residuals R = A*X - B*X*diag(lambda) are projected orthogonally onto
+% C^\perp via P_C = I - Q_C*Q_C', so R_proj = 0 exactly at constrained
+% eigenpairs (even when span(Y) is not (A,B)-invariant).
+% When operatorT is supplied, the symmetric Schur-complement projected
+% preconditioner P_T * T * P_T' is applied to R_proj, preserving S and
+% vanishing identically at constrained eigenpairs.
+hasConstraints = ~isempty(blockVectorY);
+if hasConstraints
+    colNormsY = mygather(full(sqrt(sum(conj(blockVectorY) .* blockVectorY, 1))));
+    if any(colNormsY == 0) || any(~isfinite(colNormsY))
+        error('BLOPEX:lobpcg:ConstraintsNotFullRank',...
+            'The constraint matrix blockVectorY is not full rank.');
+    end
+    if issparse(blockVectorY) && isa(colNormsY, 'double')
+        blockVectorY = blockVectorY * spdiags(1 ./ colNormsY(:), 0, sizeY, sizeY);
     else
+        blockVectorY = bsxfun(@rdivide, blockVectorY, colNormsY);
+    end
+
+    if isempty(operatorB)
+        blockVectorBY = blockVectorY;
+    else
+        if isnumeric(operatorB) && isa(operatorB, 'single') && ...
+                ~issparse(operatorB) && issparse(blockVectorY)
+            blockVectorY = full(blockVectorY);
+        end
         if isnumeric(operatorB)
             blockVectorBY = mygather(operatorB*blockVectorY);
         else
             blockVectorBY = mygather(feval(operatorB,blockVectorY));
         end
-        gramY=mygather(blockVectorY'*blockVectorBY);
-    end
-    gramY=(gramY'+gramY)*0.5;
-    if isempty(operatorB)
-        blockVectorX = blockVectorX - ...
-            blockVectorY*(gramY\mygather(blockVectorY'*blockVectorX));
-    else
-        blockVectorX =blockVectorX - ...
-            blockVectorY*(gramY\mygather(blockVectorBY'*blockVectorX));
-    end
-    
-elseif constraintStyle == SYMMETRIC_CONSTRAINTS
-    
-    if ~isempty(operatorB)
-        if isnumeric(operatorB)
-            blockVectorY = mygather(operatorB*blockVectorY);
-        else
-            blockVectorY = mygather(feval(operatorB,blockVectorY));
+        gramYB = mygather(full(blockVectorY'*blockVectorBY));
+        gramYB = (gramYB'+gramYB)*0.5;
+        [~, cholFlagYB] = chol(gramYB);
+        if cholFlagYB ~= 0
+            error('BLOPEX:lobpcg:ConstraintsNotFullRank',...
+                ['The constraint matrix blockVectorY is not full rank ',...
+                'or/and operatorB is not positive definite.']);
         end
     end
-    if isempty(operatorT)
-        gramY = mygather(blockVectorY'*blockVectorY);
-    else
-        blockVectorTY = feval(operatorT,blockVectorY);
-        gramY = mygather(blockVectorY'*blockVectorTY);
+
+    % Build an orthonormal basis Q_C for span(C), C = B*Y (or Y).
+    colNormsC = mygather(full(sqrt(sum(conj(blockVectorBY) .* blockVectorBY, 1))));
+    if any(colNormsC == 0) || any(~isfinite(colNormsC))
+        error('BLOPEX:lobpcg:ConstraintsNotFullRank',...
+            'The constraint matrix blockVectorY is not full rank.');
     end
-    gramY=(gramY'+gramY)*0.5;
-    if isempty(operatorT)
-        blockVectorX = blockVectorX - ...
-            blockVectorY*(gramY\mygather(blockVectorY'*blockVectorX));
+    if issparse(blockVectorBY) && isa(colNormsC, 'double')
+        blockVectorQC = blockVectorBY * spdiags(1 ./ colNormsC(:), 0, sizeY, sizeY);
     else
-        blockVectorX = blockVectorX - ...
-            blockVectorTY*(gramY\mygather(blockVectorY'*blockVectorX));
+        blockVectorQC = bsxfun(@rdivide, blockVectorBY, colNormsC);
     end
-    
+    gramC = mygather(full(blockVectorQC'*blockVectorQC));
+    gramC = (gramC'+gramC)*0.5;
+    [cholC, cholFlagC] = chol(gramC);
+    if cholFlagC ~= 0
+        error('BLOPEX:lobpcg:ConstraintsNotFullRank',...
+            'The constraint matrix blockVectorY is not full rank.');
+    end
+    if issparse(blockVectorQC) && isa(cholC, 'double')
+        blockVectorQC = blockVectorQC / sparse(cholC);
+    else
+        blockVectorQC = blockVectorQC / cholC;
+    end
+    clear colNormsY colNormsC gramC cholC cholFlagC
+
+    if ~isempty(operatorT)
+        blockVectorTQC = mygather(feval(operatorT, blockVectorQC));
+        if isa(blockVectorQC, 'double') && isa(blockVectorTQC, 'single')
+            blockVectorTQC = double(blockVectorTQC);
+        end
+        gramYT = mygather(full(blockVectorQC'*blockVectorTQC));
+        gramYTNorm = norm(gramYT, 'fro');
+        if norm(gramYT - gramYT', 'fro') <= ...
+                1e-6 * max(gramYTNorm, eps(class(gramYT)))
+            gramYT = (gramYT'+gramYT)*0.5;
+        end
+        clear gramYTNorm
+    end
+
+    if ~issparse(blockVectorX) && isa(blockVectorX, 'single')
+        if issparse(blockVectorQC)
+            blockVectorQC = full(blockVectorQC);
+        end
+        if issparse(blockVectorY)
+            blockVectorY = full(blockVectorY);
+        end
+        if issparse(blockVectorBY)
+            blockVectorBY = full(blockVectorBY);
+        end
+        if ~isempty(operatorT) && issparse(blockVectorTQC)
+            blockVectorTQC = full(blockVectorTQC);
+        end
+    end
+
+    colNormsXBefore = mygather(full(sqrt(sum(conj(blockVectorX) .* blockVectorX, 1))));
+    for projPass = 1:2
+        if isempty(operatorB)
+            projCoeffX = mygather(blockVectorQC'*blockVectorX);
+            if issparse(blockVectorX) && issparse(blockVectorQC) && isa(projCoeffX, 'double')
+                blockVectorX = blockVectorX - blockVectorQC*sparse(projCoeffX);
+            else
+                blockVectorX = blockVectorX - blockVectorQC*projCoeffX;
+            end
+        else
+            projCoeffX = gramYB\mygather(full(blockVectorBY'*blockVectorX));
+            if issparse(blockVectorX) && issparse(blockVectorY) && isa(projCoeffX, 'double')
+                blockVectorX = blockVectorX - blockVectorY*sparse(projCoeffX);
+            else
+                blockVectorX = blockVectorX - blockVectorY*projCoeffX;
+            end
+        end
+    end
+    colNormsXAfter = mygather(full(sqrt(sum(conj(blockVectorX) .* blockVectorX, 1))));
+    constraintsCollapsed = any(colNormsXBefore > 0 & ...
+        colNormsXAfter <= sqrt(eps(class(colNormsXAfter))) * colNormsXBefore);
+    clear projCoeffX projPass colNormsXBefore colNormsXAfter
+else
+    constraintsCollapsed = false;
 end
 %Making the initial vectors (operatorB-) orthonormal
 if isempty(operatorB)
     %[blockVectorX,gramXBX] = qr(blockVectorX,0);
+    if hasConstraints && constraintsCollapsed
+        error('BLOPEX:lobpcg:ConstraintsTooTight',...
+            'The initial approximation after constraints is not full rank');
+    end
     gramXBX=mygather(blockVectorX'*blockVectorX);
     if ~isreal(gramXBX)
         gramXBX=(gramXBX+gramXBX')*0.5;
     end
     [gramXBX,cholFlag]=chol(gramXBX);
+    if cholFlag == 0 && hasConstraints && blockSize > 1
+        cholColNorms = sqrt(sum(conj(gramXBX) .* gramXBX, 1));
+        if any(real(diag(gramXBX))' <= 4 * sqrt(eps(class(gramXBX))) * cholColNorms)
+            cholFlag = 1;
+        end
+        clear cholColNorms
+    end
     if  cholFlag ~= 0
         error('BLOPEX:lobpcg:ConstraintsTooTight',...
             'The initial approximation after constraints is not full rank');
@@ -452,6 +530,12 @@ if isempty(operatorB)
     blockVectorX = blockVectorX/gramXBX;
 else
     %[blockVectorX,blockVectorBX] = orth(operatorB,blockVectorX);
+    if hasConstraints && constraintsCollapsed
+        error('BLOPEX:lobpcg:InitialNotFullRank',...
+            '%s\n%s', ...
+            'The initial approximation after constraints is not ',...
+            'full rank or/and operatorB is not positive definite');
+    end
     if isnumeric(operatorB)
         blockVectorBX = mygather(operatorB*blockVectorX);
     else
@@ -462,6 +546,13 @@ else
         gramXBX=(gramXBX+gramXBX')*0.5;
     end
     [gramXBX,cholFlag]=chol(gramXBX);
+    if cholFlag == 0 && hasConstraints && blockSize > 1
+        cholColNorms = sqrt(sum(conj(gramXBX) .* gramXBX, 1));
+        if any(real(diag(gramXBX))' <= 4 * sqrt(eps(class(gramXBX))) * cholColNorms)
+            cholFlag = 1;
+        end
+        clear cholColNorms
+    end
     if  cholFlag ~= 0
         error('BLOPEX:lobpcg:InitialNotFullRank',...
             '%s\n%s', ...
@@ -497,6 +588,35 @@ if isnumeric(operatorA)
     blockVectorAX = mygather(operatorA*blockVectorX);
 else
     blockVectorAX = mygather(feval(operatorA,blockVectorX));
+end
+if hasConstraints
+    if ~issparse(blockVectorAX) && isa(blockVectorAX, 'single')
+        if issparse(blockVectorQC)
+            blockVectorQC = full(blockVectorQC);
+        end
+        if issparse(blockVectorY)
+            blockVectorY = full(blockVectorY);
+        end
+        if issparse(blockVectorBY)
+            blockVectorBY = full(blockVectorBY);
+        end
+        if ~isempty(operatorT) && issparse(blockVectorTQC)
+            blockVectorTQC = full(blockVectorTQC);
+        end
+    end
+    if isempty(operatorB)
+        if isnumeric(operatorA)
+            blockVectorAY = mygather(operatorA*blockVectorQC);
+        else
+            blockVectorAY = mygather(feval(operatorA,blockVectorQC));
+        end
+    else
+        if isnumeric(operatorA)
+            blockVectorAY = mygather(operatorA*blockVectorY);
+        else
+            blockVectorAY = mygather(feval(operatorA,blockVectorY));
+        end
+    end
 end
 gramXAX = mygather(full(blockVectorX'*blockVectorAX));
 gramXAX = (gramXAX + gramXAX')*0.5;
@@ -580,17 +700,34 @@ for iterationNumber=1:maxIterations
         end
     end
     
-    %Satisfying the constraints for the active residulas
-    if constraintStyle == SYMMETRIC_CONSTRAINTS
-        if isempty(operatorT)
-            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                blockVectorY*(gramY\mygather(blockVectorY'*...
-                blockVectorR(:,activeMask)));
-        else
-            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                blockVectorY*(gramY\mygather(blockVectorTY'*...
-                blockVectorR(:,activeMask)));
+    %Projecting all residuals onto C^\perp = (B*Y)^\perp before measuring norms
+    if hasConstraints
+        if ~issparse(blockVectorR) && isa(blockVectorR, 'single')
+            if issparse(blockVectorQC)
+                blockVectorQC = full(blockVectorQC);
+            end
+            if issparse(blockVectorY)
+                blockVectorY = full(blockVectorY);
+            end
+            if issparse(blockVectorBY)
+                blockVectorBY = full(blockVectorBY);
+            end
+            if ~isempty(operatorT) && issparse(blockVectorTQC)
+                blockVectorTQC = full(blockVectorTQC);
+            end
+            if issparse(blockVectorAY)
+                blockVectorAY = full(blockVectorAY);
+            end
         end
+        for projPass = 1:2
+            projCoeffR = mygather(blockVectorQC'*blockVectorR);
+            if issparse(blockVectorR) && issparse(blockVectorQC) && isa(projCoeffR, 'double')
+                blockVectorR = blockVectorR - blockVectorQC*sparse(projCoeffR);
+            else
+                blockVectorR = blockVectorR - blockVectorQC*projCoeffR;
+            end
+        end
+        clear projCoeffR projPass
     end
     
     residualNorms = mygather(full(sqrt(sum(conj(blockVectorR).*blockVectorR)')));
@@ -609,21 +746,22 @@ for iterationNumber=1:maxIterations
         break
     end
     
-    %Applying the preconditioner operatorT to the active residulas
+    %Applying the (constraint-projected) preconditioner operatorT to active residuals
     if ~isempty(operatorT)
+        if hasConstraints
+            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                blockVectorQC*(gramYT\mygather(full(blockVectorTQC'*...
+                blockVectorR(:,activeMask))));
+        end
         blockVectorR(:,activeMask) = ...
             mygather(feval(operatorT,blockVectorR(:,activeMask)));
-    end
-    
-    if constraintStyle == CONVENTIONAL_CONSTRAINTS
-        if isempty(operatorB)
-            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                blockVectorY*(gramY\mygather(blockVectorY'*...
-                blockVectorR(:,activeMask)));
-        else
-            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                blockVectorY*(gramY\mygather(blockVectorBY'*...
-                blockVectorR(:,activeMask)));
+        if hasConstraints
+            for projPass = 1:2
+                blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                    blockVectorTQC*(gramYT\mygather(full(blockVectorQC'*...
+                    blockVectorR(:,activeMask))));
+            end
+            clear projPass
         end
     end
     
@@ -678,6 +816,38 @@ for iterationNumber=1:maxIterations
         end
     end
     clear gramRBR;
+    if hasConstraints
+        for projPass = 1:2
+            if isempty(operatorB)
+                alphaR = mygather(blockVectorQC'*blockVectorR(:,activeMask));
+                if issparse(blockVectorR) && issparse(blockVectorQC) && isa(alphaR, 'double')
+                    blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                        blockVectorQC*sparse(alphaR);
+                else
+                    blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                        blockVectorQC*alphaR;
+                end
+            else
+                alphaR = gramYB\mygather(full(blockVectorBY'*...
+                    blockVectorR(:,activeMask)));
+                if issparse(blockVectorR) && issparse(blockVectorY) && isa(alphaR, 'double')
+                    blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                        blockVectorY*sparse(alphaR);
+                else
+                    blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                        blockVectorY*alphaR;
+                end
+                if issparse(blockVectorBR) && issparse(blockVectorBY) && isa(alphaR, 'double')
+                    blockVectorBR(:,activeMask) = blockVectorBR(:,activeMask) - ...
+                        blockVectorBY*sparse(alphaR);
+                else
+                    blockVectorBR(:,activeMask) = blockVectorBR(:,activeMask) - ...
+                        blockVectorBY*alphaR;
+                end
+            end
+        end
+        clear alphaR projPass
+    end
     
     if isnumeric(operatorA)
         blockVectorAR(:,activeMask) = ...
@@ -780,6 +950,52 @@ for iterationNumber=1:maxIterations
             end
         end
         clear gramPBP
+        if hasConstraints && ~restart
+            for projPass = 1:2
+                if isempty(operatorB)
+                    alphaP = mygather(blockVectorQC'*blockVectorP(:,activeMask));
+                    if issparse(blockVectorP) && issparse(blockVectorQC) && isa(alphaP, 'double')
+                        blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
+                            blockVectorQC*sparse(alphaP);
+                    else
+                        blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
+                            blockVectorQC*alphaP;
+                    end
+                    if issparse(blockVectorAP) && issparse(blockVectorAY) && isa(alphaP, 'double')
+                        blockVectorAP(:,activeMask) = blockVectorAP(:,activeMask) - ...
+                            blockVectorAY*sparse(alphaP);
+                    else
+                        blockVectorAP(:,activeMask) = blockVectorAP(:,activeMask) - ...
+                            blockVectorAY*alphaP;
+                    end
+                else
+                    alphaP = gramYB\mygather(full(blockVectorBY'*...
+                        blockVectorP(:,activeMask)));
+                    if issparse(blockVectorP) && issparse(blockVectorY) && isa(alphaP, 'double')
+                        blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
+                            blockVectorY*sparse(alphaP);
+                    else
+                        blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
+                            blockVectorY*alphaP;
+                    end
+                    if issparse(blockVectorBP) && issparse(blockVectorBY) && isa(alphaP, 'double')
+                        blockVectorBP(:,activeMask) = blockVectorBP(:,activeMask) - ...
+                            blockVectorBY*sparse(alphaP);
+                    else
+                        blockVectorBP(:,activeMask) = blockVectorBP(:,activeMask) - ...
+                            blockVectorBY*alphaP;
+                    end
+                    if issparse(blockVectorAP) && issparse(blockVectorAY) && isa(alphaP, 'double')
+                        blockVectorAP(:,activeMask) = blockVectorAP(:,activeMask) - ...
+                            blockVectorAY*sparse(alphaP);
+                    else
+                        blockVectorAP(:,activeMask) = blockVectorAP(:,activeMask) - ...
+                            blockVectorAY*alphaP;
+                    end
+                end
+            end
+            clear alphaP projPass
+        end
     end
     
     for cond_try=1:2           %cond_try == 2 when restart
@@ -918,6 +1134,41 @@ for iterationNumber=1:maxIterations
         blockVectorBX = blockVectorBX*coordX(1:blockSize,:) + blockVectorBP;
     end
     clear coordX
+    if hasConstraints
+        for projPass = 1:2
+            if isempty(operatorB)
+                alphaX = mygather(blockVectorQC'*blockVectorX);
+                if issparse(blockVectorX) && issparse(blockVectorQC) && isa(alphaX, 'double')
+                    blockVectorX = blockVectorX - blockVectorQC*sparse(alphaX);
+                else
+                    blockVectorX = blockVectorX - blockVectorQC*alphaX;
+                end
+                if issparse(blockVectorAX) && issparse(blockVectorAY) && isa(alphaX, 'double')
+                    blockVectorAX = blockVectorAX - blockVectorAY*sparse(alphaX);
+                else
+                    blockVectorAX = blockVectorAX - blockVectorAY*alphaX;
+                end
+            else
+                alphaX = gramYB\mygather(full(blockVectorBY'*blockVectorX));
+                if issparse(blockVectorX) && issparse(blockVectorY) && isa(alphaX, 'double')
+                    blockVectorX = blockVectorX - blockVectorY*sparse(alphaX);
+                else
+                    blockVectorX = blockVectorX - blockVectorY*alphaX;
+                end
+                if issparse(blockVectorBX) && issparse(blockVectorBY) && isa(alphaX, 'double')
+                    blockVectorBX = blockVectorBX - blockVectorBY*sparse(alphaX);
+                else
+                    blockVectorBX = blockVectorBX - blockVectorBY*alphaX;
+                end
+                if issparse(blockVectorAX) && issparse(blockVectorAY) && isa(alphaX, 'double')
+                    blockVectorAX = blockVectorAX - blockVectorAY*sparse(alphaX);
+                else
+                    blockVectorAX = blockVectorAX - blockVectorAY*alphaX;
+                end
+            end
+        end
+        clear alphaX projPass
+    end
     %%end RR
     
     lambdaHistory(1:blockSize,iterationNumber+1) = mygather(lambda);
@@ -932,7 +1183,27 @@ for iterationNumber=1:maxIterations
 end
 %The main step of the method was the CG cycle: end
 %Postprocessing
-%Making sure blockVectorX's "exactly" satisfy the blockVectorY constrains??
+%Making sure blockVectorX satisfies the blockVectorY constraints before final RR
+if hasConstraints
+    for projPass = 1:2
+        if isempty(operatorB)
+            projCoeffX = mygather(blockVectorQC'*blockVectorX);
+            if issparse(blockVectorX) && issparse(blockVectorQC) && isa(projCoeffX, 'double')
+                blockVectorX = blockVectorX - blockVectorQC*sparse(projCoeffX);
+            else
+                blockVectorX = blockVectorX - blockVectorQC*projCoeffX;
+            end
+        else
+            projCoeffX = gramYB\mygather(full(blockVectorBY'*blockVectorX));
+            if issparse(blockVectorX) && issparse(blockVectorY) && isa(projCoeffX, 'double')
+                blockVectorX = blockVectorX - blockVectorY*sparse(projCoeffX);
+            else
+                blockVectorX = blockVectorX - blockVectorY*projCoeffX;
+            end
+        end
+    end
+    clear projCoeffX projPass
+end
 %Making sure blockVectorX's are "exactly" othonormalized by final "exact" RR
 if isempty(operatorB)
     gramXBX=mygather(full(blockVectorX'*blockVectorX));
@@ -982,6 +1253,17 @@ else
     %     end
     blockVectorR = blockVectorAX - ...
         bsxfun(@times,blockVectorBX,lambda');
+end
+if hasConstraints
+    for projPass = 1:2
+        projCoeffR = mygather(blockVectorQC'*blockVectorR);
+        if issparse(blockVectorR) && issparse(blockVectorQC) && isa(projCoeffR, 'double')
+            blockVectorR = blockVectorR - blockVectorQC*sparse(projCoeffR);
+        else
+            blockVectorR = blockVectorR - blockVectorQC*projCoeffR;
+        end
+    end
+    clear projCoeffR projPass
 end
 residualNorms=mygather(full(sqrt(sum(conj(blockVectorR).*blockVectorR)')));
 residualNormsHistory(1:blockSize,iterationNumber) = ...

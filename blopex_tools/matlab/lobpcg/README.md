@@ -20,24 +20,26 @@ lobpcg/
     ├── README.md
     ├── benchmark_lobpcg_3d.m
     ├── benchmark_lobpcg_attainable_accuracy.m
+    ├── benchmark_lobpcg_constraints.m
     ├── benchmark_lobpcg_solvers.m
     └── benchmark_lobpcg_*_reference*.json
 ```
 
 ### Solver & Examples
-- [`lobpcg.m`](lobpcg.m): Main LOBPCG solver (Rev. 4.19). Supports full/sparse matrices, function handles, character-name functions, `single`/`double` real and complex arithmetic, mixed-precision operators/preconditioners, linear constraints, and MATLAB `codistributed` inputs.
+- [`lobpcg.m`](lobpcg.m): Main LOBPCG solver (Rev. 4.19). Supports full/sparse matrices, function handles, character-name functions, `single`/`double` real and complex arithmetic, mixed-precision operators/preconditioners, invariant and non-invariant linear constraints (standard and generalized, unpreconditioned and preconditioned), and MATLAB `codistributed` inputs.
 - [`lobpcg_Rev_4_13.m`](lobpcg_Rev_4_13.m): Archived historical reference revision.
 - [`lobpcg_examples.m`](lobpcg_examples.m): Runnable walkthrough of the examples documented in `lobpcg.m` (unpreconditioned, sequential constrained blocks with convergence-flag checks, modified incomplete-Cholesky preconditioning, generalized $B=I$, diagonal/nonsymmetric/nonlinear/selective preconditioners, `codistributed`, single precision, and clustered spectra).
 
 ### Unit Tests (`tests/`)
 See [`tests/README.md`](tests/README.md) for full details and command examples:
-- [`tests/test_lobpcg.m`](tests/test_lobpcg.m): Core unit-test suite (**54 tests** in MATLAB and GNU Octave).
-- [`tests/test_lobpcg_input_formats.m`](tests/test_lobpcg_input_formats.m): Numerical consistency suite across input formats, mixed precisions, and `codistributed` arrays (**31 passed** in MATLAB; **25 passed, 6 skipped** in GNU Octave).
+- [`tests/test_lobpcg.m`](tests/test_lobpcg.m): Core unit-test suite (**62 tests** in MATLAB and GNU Octave).
+- [`tests/test_lobpcg_input_formats.m`](tests/test_lobpcg_input_formats.m): Numerical consistency suite across input formats, mixed precisions, non-invariant generalized constraints, and `codistributed` arrays (**36 passed** in MATLAB; **30 passed, 6 skipped** in GNU Octave).
 
 ### Benchmarks (`benchmarks/`)
 See [`benchmarks/README.md`](benchmarks/README.md) for full details, JSON artifact conventions, and command examples:
 - [`benchmarks/benchmark_lobpcg_3d.m`](benchmarks/benchmark_lobpcg_3d.m): 3-D Dirichlet Laplacian unpreconditioned vs. modified incomplete-Cholesky (`ichol`) speedup benchmark with accuracy gating.
 - [`benchmarks/benchmark_lobpcg_attainable_accuracy.m`](benchmarks/benchmark_lobpcg_attainable_accuracy.m): Attainable accuracy near `double` and `single` precision limits (`tolerance = 0`).
+- [`benchmarks/benchmark_lobpcg_constraints.m`](benchmarks/benchmark_lobpcg_constraints.m): Non-invariant linear constraints benchmark across 2-D/3-D Laplacians, 2-D generalized FEM with non-diagonal consistent mass matrices, and generalized `MikotaPair` with `single`-precision preconditioning.
 - [`benchmarks/benchmark_lobpcg_solvers.m`](benchmarks/benchmark_lobpcg_solvers.m): Accuracy-gated head-to-head comparison of `lobpcg` (sparse and matrix-free) against `eigs` and dense `eig` on `MikotaPair`, direct `Sakurai`, and inverse `Sakurai`.
 
 ## Quick Start

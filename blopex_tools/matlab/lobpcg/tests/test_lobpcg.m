@@ -91,7 +91,14 @@ function test_lobpcg
         run_case('exits gracefully on low-rank PSD and nonsymmetric matrices', @test_low_rank_and_nonsymmetric_graceful_exit), ...
         run_case('matches exact history lengths for maxIterations caps', @test_max_iterations_history_lengths), ...
         run_case('handles badly scaled initial vector columns', @test_badly_scaled_initial_vectors), ...
-        run_case('survives ill-conditioned Gram matrix on restart', @test_ill_conditioned_gram_on_restart)];
+        run_case('survives ill-conditioned Gram matrix on restart', @test_ill_conditioned_gram_on_restart), ...
+        run_case('solves preconditioned standard problem with non-invariant constraints', @test_non_invariant_preconditioned_standard), ...
+        run_case('solves preconditioned generalized FEM problem with non-invariant constraints', @test_non_invariant_preconditioned_generalized), ...
+        run_case('solves complex Hermitian generalized problem with non-invariant constraints', @test_non_invariant_complex_hermitian_constraints), ...
+        run_case('solves single and mixed-precision problems with non-invariant constraints', @test_non_invariant_single_and_mixed_precision), ...
+        run_case('handles badly scaled and rank-deficient non-invariant constraints', @test_non_invariant_scaling_and_rank_errors), ...
+        run_case('stays stable under forced iterations with non-invariant constraints', @test_non_invariant_forced_iteration_stability), ...
+        run_case('solves ill-conditioned Sakurai problem with non-invariant constraints', @test_non_invariant_sakurai_and_history)];
     
     passed = sum([results.passed]);
     fprintf('\nLOBPCG test suite: %d passed, %d failed.\n', ...
@@ -102,9 +109,8 @@ function test_lobpcg
     
     assert(passed == numel(results), 'LOBPCG test suite failed.');
     fprintf(['Note: the duplicate matrix-size parser condition has been removed. ', ...
-        'The hard-coded SYMMETRIC_CONSTRAINTS branch is not externally ', ...
-        'reachable. Distributed-array branches require Parallel Computing ', ...
-        'Toolbox; the gather fallback requires pre-R2016a MATLAB.\n']);
+        'Distributed-array branches require Parallel Computing Toolbox; ', ...
+        'the gather fallback requires pre-R2016a MATLAB.\n']);
     clear helperCleanup rngCleanup
 
 function helperPath = create_character_operator_helpers
@@ -458,19 +464,20 @@ function test_non_invariant_standard_constraints
     coordinateIndex = (1:C.matrixSize)';
     constraints = [ones(C.matrixSize, 1), coordinateIndex / C.matrixSize];
     nullBasis = null(constraints');
-    projectedEigenvalues = sort(eig(nullBasis' * operatorA * nullBasis));
+    projectedEigenvalues = sort(real(eig(nullBasis' * operatorA * nullBasis)));
     expectedEigenvalues = projectedEigenvalues(1:C.blockSize);
 
-    [eigenvectors, eigenvalues] = lobpcg(initialVectors, ...
-        operatorA, constraints, C.standardTolerance, 40, C.quiet);
+    [eigenvectors, eigenvalues, failureFlag] = lobpcg(initialVectors, ...
+        operatorA, constraints, C.standardTolerance, 100, C.quiet);
+    assert(failureFlag == 0, ...
+        'Expected convergence (failureFlag == 0) for non-invariant standard constraints.');
     assertEigenpairOutput(eigenvectors, eigenvalues, false, true);
-    assert_close(eigenvalues, expectedEigenvalues, C.valueComparisonTolerance);
+    assert_close(sort(eigenvalues(:)), expectedEigenvalues, C.standardTolerance);
     assert_close(constraints' * eigenvectors, ...
-        zeros(size(constraints, 2), C.blockSize), C.constraintTolerance);
-    assert_close(eigenvectors' * eigenvectors, eye(C.blockSize), ...
-        C.standardTolerance);
+        zeros(size(constraints, 2), C.blockSize), 1e-11);
+    assert_close(eigenvectors' * eigenvectors, eye(C.blockSize), 1e-11);
     assertResidualNormsWithinTolerance(operatorA, [], constraints, ...
-        eigenvectors, eigenvalues, C.valueComparisonTolerance);
+        eigenvectors, eigenvalues, C.standardTolerance);
 end
 
 function test_generalized_constraints
@@ -493,24 +500,28 @@ end
 function test_non_invariant_generalized_constraints
     [initialVectors, operatorA] = makeProblemData();
     coordinateIndex = (1:C.matrixSize)';
-    operatorB = 2 * eye(C.matrixSize);
+    offDiag = 0.15 * ones(C.matrixSize - 1, 1);
+    operatorB = diag(1 + coordinateIndex / C.matrixSize) + ...
+        diag(offDiag, 1) + diag(offDiag, -1);
     constraints = [ones(C.matrixSize, 1), coordinateIndex / C.matrixSize];
     nullBasis = null((operatorB * constraints)');
-    projectedEigenvalues = sort(eig( ...
+    projectedEigenvalues = sort(real(eig( ...
         nullBasis' * operatorA * nullBasis, ...
-        nullBasis' * operatorB * nullBasis));
+        nullBasis' * operatorB * nullBasis)));
     expectedEigenvalues = projectedEigenvalues(1:C.blockSize);
 
-    [eigenvectors, eigenvalues] = lobpcg(initialVectors, ...
-        operatorA, operatorB, constraints, C.standardTolerance, 40, C.quiet);
+    [eigenvectors, eigenvalues, failureFlag] = lobpcg(initialVectors, ...
+        operatorA, operatorB, constraints, C.standardTolerance, 150, C.quiet);
+    assert(failureFlag == 0, ...
+        'Expected convergence (failureFlag == 0) for non-invariant generalized constraints.');
     assertEigenpairOutput(eigenvectors, eigenvalues, false, true);
-    assert_close(eigenvalues, expectedEigenvalues, C.valueComparisonTolerance);
+    assert_close(sort(eigenvalues(:)), expectedEigenvalues, C.standardTolerance);
     assert_close(constraints' * operatorB * eigenvectors, ...
-        zeros(size(constraints, 2), C.blockSize), C.constraintTolerance);
+        zeros(size(constraints, 2), C.blockSize), 1e-11);
     assert_close(eigenvectors' * operatorB * eigenvectors, ...
-        eye(C.blockSize), C.standardTolerance);
+        eye(C.blockSize), 1e-11);
     assertResidualNormsWithinTolerance(operatorA, operatorB, constraints, ...
-        eigenvectors, eigenvalues, C.valueComparisonTolerance);
+        eigenvectors, eigenvalues, C.standardTolerance);
 end
 
 function test_final_residual_norms
@@ -995,6 +1006,299 @@ function test_ill_conditioned_gram_on_restart
     clear warningCleanup condCleanup
 end
 
+function test_non_invariant_preconditioned_standard
+    n = 60;
+    m = 3;
+    e = ones(n, 1);
+    operatorA = full(spdiags([-e, 2 * e, -e], -1:1, n, n));
+    t = linspace(-1, 1, n)';
+    constraints = [ones(n, 1), t, sin(2 * t)];
+    nullBasis = null(constraints');
+    exactValues = sort(real(eig(nullBasis' * operatorA * nullBasis)));
+    expectedValues = exactValues(1:m);
+    initialVectors = randn(n, m);
+
+    [~, unprecVals, unprecFlag, unprecHist] = lobpcg(initialVectors, ...
+        operatorA, constraints, C.standardTolerance, 400, C.quiet);
+    assert(unprecFlag == 0);
+    assert_close(sort(unprecVals(:)), expectedValues, 1e-8);
+
+    cholA = chol(operatorA);
+    invAPrec = @(vectors) cholA \ (cholA' \ vectors);
+    [precVecs, precVals, precFlag, precHist] = lobpcg(initialVectors, ...
+        operatorA, [], invAPrec, constraints, C.standardTolerance, 80, C.quiet);
+    assert(precFlag == 0);
+    assert_close(sort(precVals(:)), expectedValues, 1e-10);
+    assert_close(constraints' * precVecs, zeros(size(constraints, 2), m), 1e-11);
+    assert_close(precVecs' * precVecs, eye(m), 1e-11);
+    assertResidualNormsWithinTolerance(operatorA, [], constraints, ...
+        precVecs, precVals, C.standardTolerance);
+    assert(size(precHist, 2) < size(unprecHist, 2), ...
+        'Expected A^-1 preconditioner (%d iters) to beat unpreconditioned (%d iters).', ...
+        size(precHist, 2), size(unprecHist, 2));
+
+    % Also verify a non-exact SPD preconditioner whose range does not leave span(Y) invariant.
+    shiftedChol = chol(operatorA + 0.25 * diag(1 + (1:n) / n));
+    shiftedPrec = @(vectors) shiftedChol \ (shiftedChol' \ vectors);
+    [shiftVecs, shiftVals, shiftFlag] = lobpcg(initialVectors, ...
+        operatorA, [], shiftedPrec, constraints, C.standardTolerance, 120, C.quiet);
+    assert(shiftFlag == 0);
+    assert_close(sort(shiftVals(:)), expectedValues, 1e-10);
+    assert_close(constraints' * shiftVecs, zeros(size(constraints, 2), m), 1e-11);
+    assertResidualNormsWithinTolerance(operatorA, [], constraints, ...
+        shiftVecs, shiftVals, C.standardTolerance);
+end
+
+function test_non_invariant_preconditioned_generalized
+    n = 60;
+    m = 3;
+    e = ones(n, 1);
+    stiffnessK = full(spdiags([-e, 2 * e, -e], -1:1, n, n));
+    massM = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, n, n));
+    t = linspace(-1, 1, n)';
+    constraints = [ones(n, 1), t, sin(3 * t)];
+    nullBasis = null((massM * constraints)');
+    exactValues = sort(real(eig( ...
+        nullBasis' * stiffnessK * nullBasis, ...
+        nullBasis' * massM * nullBasis)));
+    expectedValues = exactValues(1:m);
+    initialVectors = randn(n, m);
+
+    cholK = chol(stiffnessK);
+    precK = @(vectors) cholK \ (cholK' \ vectors);
+
+    % Numeric matrix operators A, B with preconditioner T = K^-1 (T ~= B^-1).
+    [vecsNum, valsNum, flagNum] = lobpcg(initialVectors, ...
+        stiffnessK, massM, constraints, precK, 1e-10, 80, C.quiet);
+    assert(flagNum == 0);
+    assert_close(sort(valsNum(:)), expectedValues, 1e-10);
+    assert_close(constraints' * massM * vecsNum, zeros(size(constraints, 2), m), 1e-11);
+    assert_close(vecsNum' * massM * vecsNum, eye(m), 1e-11);
+    assertResidualNormsWithinTolerance(stiffnessK, massM, constraints, ...
+        vecsNum, valsNum, 1e-10);
+
+    % Function-handle operators A, B, T with non-invariant constraints.
+    kFun = @(vectors) stiffnessK * vectors;
+    mFun = @(vectors) massM * vectors;
+    [vecsFun, valsFun, flagFun] = lobpcg(initialVectors, ...
+        kFun, mFun, precK, constraints, 1e-10, 80, C.quiet);
+    assert(flagFun == 0);
+    assert_close(sort(valsFun(:)), expectedValues, 1e-10);
+    assert_close(constraints' * massM * vecsFun, zeros(size(constraints, 2), m), 1e-11);
+    assert_close(vecsFun' * massM * vecsFun, eye(m), 1e-11);
+    assertResidualNormsWithinTolerance(stiffnessK, massM, constraints, ...
+        vecsFun, valsFun, 1e-10);
+end
+
+function test_non_invariant_complex_hermitian_constraints
+    n = 30;
+    m = 2;
+    s = 2;
+    rawH = randn(n, n) + 1i * randn(n, n);
+    operatorH = 15 * eye(n) + (rawH + rawH') / sqrt(n);
+    rawB = randn(n, n) + 1i * randn(n, n);
+    operatorB = 4 * eye(n) + (rawB * rawB') / n;
+    constraints = randn(n, s) + 1i * randn(n, s);
+    nullBasis = null((operatorB * constraints)');
+    exactValues = sort(real(eig( ...
+        nullBasis' * operatorH * nullBasis, ...
+        nullBasis' * operatorB * nullBasis)));
+    expectedValues = exactValues(1:m);
+    initialVectors = randn(n, m) + 1i * randn(n, m);
+
+    % Unpreconditioned complex generalized non-invariant constraints.
+    [vecsU, valsU, flagU] = lobpcg(initialVectors, operatorH, operatorB, ...
+        constraints, 1e-8, 150, C.quiet);
+    assert(flagU == 0);
+    assert(max(abs(imag(valsU))) < C.realEigenvalueTolerance);
+    assert_close(sort(real(valsU(:))), expectedValues, 1e-7);
+    assert_close(constraints' * operatorB * vecsU, zeros(s, m), 1e-11);
+    assert_close(vecsU' * operatorB * vecsU, eye(m), 1e-11);
+    assertResidualNormsWithinTolerance(operatorH, operatorB, constraints, ...
+        vecsU, real(valsU), 1e-7);
+
+    % Preconditioned complex generalized non-invariant constraints.
+    cholH = chol(operatorH);
+    precH = @(vectors) cholH \ (cholH' \ vectors);
+    [vecsP, valsP, flagP] = lobpcg(initialVectors, operatorH, operatorB, ...
+        constraints, precH, 1e-8, 80, C.quiet);
+    assert(flagP == 0);
+    assert(max(abs(imag(valsP))) < C.realEigenvalueTolerance);
+    assert_close(sort(real(valsP(:))), expectedValues, 1e-7);
+    assert_close(constraints' * operatorB * vecsP, zeros(s, m), 1e-11);
+    assert_close(vecsP' * operatorB * vecsP, eye(m), 1e-11);
+    assertResidualNormsWithinTolerance(operatorH, operatorB, constraints, ...
+        vecsP, real(valsP), 1e-7);
+end
+
+function test_non_invariant_single_and_mixed_precision
+    % Full single-precision generalized preconditioned solve with non-invariant constraints.
+    nSingle = 40;
+    mSingle = 2;
+    e = ones(nSingle, 1);
+    kDouble = full(spdiags([-e, 2 * e, -e], -1:1, nSingle, nSingle));
+    mDouble = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, nSingle, nSingle));
+    tSingle = linspace(-1, 1, nSingle)';
+    yDouble = [ones(nSingle, 1), tSingle];
+    nullSingle = null((mDouble * yDouble)');
+    exactSingle = sort(real(eig( ...
+        nullSingle' * kDouble * nullSingle, ...
+        nullSingle' * mDouble * nullSingle)));
+    cholKSingle = single(chol(kDouble));
+    precSingleOnly = @(vectors) cholKSingle \ (cholKSingle' \ single(vectors));
+    [vecsS, valsS, flagS] = lobpcg(single(randn(nSingle, mSingle)), ...
+        single(kDouble), single(mDouble), single(yDouble), precSingleOnly, ...
+        single(1e-4), 80, C.quiet);
+    assert(flagS == 0);
+    assert(isa(vecsS, 'single') && isa(valsS, 'single'));
+    assert_close(sort(real(double(valsS(:)))), exactSingle(1:mSingle), 2e-4);
+    assert_close(yDouble' * mDouble * double(vecsS), zeros(2, mSingle), 1e-5);
+    assertResidualNormsWithinTolerance(kDouble, mDouble, yDouble, ...
+        double(vecsS), real(double(valsS)), 5e-4);
+
+    % Double-precision MikotaPair with single-precision preconditioner and non-invariant constraints.
+    nMikota = 64;
+    mMikota = 4;
+    [Ksparse, Msparse, Kfun, Mfun, precMixed] = make_mikota_pair(nMikota, mMikota);
+    tMikota = linspace(-1, 1, nMikota)';
+    yMikota = [ones(nMikota, 1), tMikota, tMikota .^ 2];
+    Kdense = full(Ksparse);
+    Mdense = full(Msparse);
+    nullMikota = null((Mdense * yMikota)');
+    exactMikota = sort(real(eig( ...
+        nullMikota' * Kdense * nullMikota, ...
+        nullMikota' * Mdense * nullMikota)));
+    [vecsM, valsM, flagM] = lobpcg(randn(nMikota, mMikota), ...
+        Kfun, Mfun, precMixed, yMikota, 1e-6, 80, C.quiet);
+    assert(flagM == 0);
+    assert(isa(vecsM, 'double') && isa(valsM, 'double'));
+    assert_close(sort(real(valsM(:))), exactMikota(1:mMikota), 1e-7);
+    assert_close(yMikota' * Mdense * vecsM, zeros(size(yMikota, 2), mMikota), 1e-11);
+    assert_close(vecsM' * Mdense * vecsM, eye(mMikota), 1e-11);
+    assertResidualNormsWithinTolerance(Kdense, Mdense, yMikota, ...
+        vecsM, real(valsM), 1e-6);
+end
+
+function test_non_invariant_scaling_and_rank_errors
+    n = 40;
+    m = 2;
+    e = ones(n, 1);
+    operatorA = full(spdiags([-e, 2 * e, -e], -1:1, n, n));
+    operatorB = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, n, n));
+    t = linspace(-1, 1, n)';
+    baseY = [ones(n, 1), t, t .^ 2];
+    scaledY = bsxfun(@times, baseY, [1e6, 1, 1e-7]);
+    nullBasis = null((operatorB * baseY)');
+    expectedValues = sort(real(eig( ...
+        nullBasis' * operatorA * nullBasis, ...
+        nullBasis' * operatorB * nullBasis)));
+    expectedValues = expectedValues(1:m);
+    cholA = chol(operatorA);
+    precA = @(vectors) cholA \ (cholA' \ vectors);
+
+    [vecs, vals, flag] = lobpcg(randn(n, m), operatorA, operatorB, ...
+        scaledY, precA, 1e-9, 80, C.quiet);
+    assert(flag == 0);
+    assert_close(sort(vals(:)), expectedValues, 1e-9);
+    normBaseY = bsxfun(@rdivide, baseY, sqrt(sum(baseY .^ 2, 1)));
+    assert_close(normBaseY' * operatorB * vecs, zeros(size(baseY, 2), m), 1e-11);
+
+    % Rank-deficient, zero-column, and non-finite constraints must error clearly.
+    initialVectors = randn(n, m);
+    quiet = C.quiet;
+    rankDeficientY = [baseY(:, 1), 2 * baseY(:, 1)];
+    zeroColY = [baseY(:, 1), zeros(n, 1)];
+    nanColY = [baseY(:, 1), [NaN; ones(n - 1, 1)]];
+    expect_error(@() lobpcg(initialVectors, operatorA, rankDeficientY, 1e-8, 20, quiet), ...
+        'BLOPEX:lobpcg:ConstraintsNotFullRank');
+    expect_error(@() lobpcg(initialVectors, operatorA, operatorB, rankDeficientY, 1e-8, 20, quiet), ...
+        'BLOPEX:lobpcg:ConstraintsNotFullRank');
+    expect_error(@() lobpcg(initialVectors, operatorA, zeroColY, 1e-8, 20, quiet), ...
+        'BLOPEX:lobpcg:ConstraintsNotFullRank');
+    expect_error(@() lobpcg(initialVectors, operatorA, nanColY, 1e-8, 20, quiet), ...
+        'BLOPEX:lobpcg:ConstraintsNotFullRank');
+
+    % Multi-column initial vectors that become rank-deficient only after projection.
+    u = randn(n, 1);
+    y = baseY(:, 1);
+    collapsedX = [u + y, u + 2 * y];
+    expect_error(@() lobpcg(collapsedX, operatorA, y, 1e-8, 20, quiet), ...
+        'BLOPEX:lobpcg:ConstraintsTooTight');
+    expect_error(@() lobpcg(collapsedX, operatorA, operatorB, y, 1e-8, 20, quiet), ...
+        'BLOPEX:lobpcg:InitialNotFullRank');
+end
+
+function test_non_invariant_forced_iteration_stability
+    % Regression: prolonged forced iterations (tol = 0) with strong preconditioning
+    % and non-invariant constraints must not suffer exponential Lagrange-multiplier drift.
+    n = 60;
+    m = 3;
+    e = ones(n, 1);
+    stiffnessK = full(spdiags([-e, 2 * e, -e], -1:1, n, n));
+    massM = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, n, n));
+    t = linspace(-1, 1, n)';
+    constraints = [ones(n, 1), t, sin(2 * t)];
+    cholK = chol(stiffnessK);
+    precK = @(vectors) cholK \ (cholK' \ vectors);
+    initialVectors = randn(n, m);
+
+    % Standard preconditioned forced iterations.
+    nullStd = null(constraints');
+    exactStd = sort(real(eig(nullStd' * stiffnessK * nullStd)));
+    [vecS, valS, flagS, ~, resHistS] = lobpcg(initialVectors, ...
+        stiffnessK, [], precK, constraints, 0, 120, C.quiet);
+    assert(flagS == 1);
+    assert_close(sort(valS(:)), exactStd(1:m), 1e-12);
+    assert_close(constraints' * vecS, zeros(size(constraints, 2), m), 1e-12);
+    assert_close(vecS' * vecS, eye(m), 1e-12);
+    assert(max(resHistS(:, end)) <= 1e-11, ...
+        'Standard forced-iteration residual drifted to %.3e.', max(resHistS(:, end)));
+    assertResidualNormsWithinTolerance(stiffnessK, [], constraints, ...
+        vecS, valS, 1e-12);
+
+    % Generalized preconditioned forced iterations.
+    nullGen = null((massM * constraints)');
+    exactGen = sort(real(eig( ...
+        nullGen' * stiffnessK * nullGen, ...
+        nullGen' * massM * nullGen)));
+    [vecG, valG, flagG, ~, resHistG] = lobpcg(initialVectors, ...
+        stiffnessK, massM, constraints, precK, 0, 120, C.quiet);
+    assert(flagG == 1);
+    assert_close(sort(valG(:)), exactGen(1:m), 1e-12);
+    assert_close(constraints' * massM * vecG, zeros(size(constraints, 2), m), 1e-12);
+    assert_close(vecG' * massM * vecG, eye(m), 1e-12);
+    assert(max(resHistG(:, end)) <= 1e-11, ...
+        'Generalized forced-iteration residual drifted to %.3e.', max(resHistG(:, end)));
+    assertResidualNormsWithinTolerance(stiffnessK, massM, constraints, ...
+        vecG, valG, 1e-12);
+end
+
+function test_non_invariant_sakurai_and_history
+    n = 30;
+    m = 2;
+    [sakuraiSparse, ~, ~] = make_sakurai_operator(n, m);
+    sakuraiDense = full(sakuraiSparse);
+    [unconstrainedVecs, ~] = eig(sakuraiDense);
+    constraints = [unconstrainedVecs(:, 1) + 0.5 * unconstrainedVecs(:, 5), ...
+        linspace(-1, 1, n)'];
+    nullBasis = null(constraints');
+    exactValues = sort(real(eig(nullBasis' * sakuraiDense * nullBasis)));
+    expectedValues = exactValues(1:m);
+    initialVectors = randn(n, m);
+
+    [vecs, vals, flag, lambdaHistory, residualHistory] = lobpcg( ...
+        initialVectors, sakuraiDense, constraints, 1e-8, 2500, C.quiet);
+    assert(flag == 0);
+    assert_close(sort(vals(:)), expectedValues, 1e-8);
+    assert_close(constraints' * vecs, zeros(size(constraints, 2), m), 1e-12);
+    assert_close(vecs' * vecs, eye(m), 1e-12);
+    assertResidualNormsWithinTolerance(sakuraiDense, [], constraints, ...
+        vecs, vals, 1e-8);
+    assert(size(lambdaHistory, 2) >= 2 && size(residualHistory, 2) >= 1);
+    assert(max(residualHistory(:, end)) < max(residualHistory(:, 1)));
+    assert_close(sort(lambdaHistory(:, end)), sort(vals(:)), 1e-7);
+end
+
 function [eigenvectors, eigenvalues, failureFlag, lambdaHistory, residualHistory] = ...
         solveStandardProblem(initialVectors, operatorA, tolerance, maxIterations)
     if nargin < 3
@@ -1018,22 +1322,21 @@ function assertResidualNormsWithinTolerance(operatorA, operatorB, ...
     if isempty(operatorB)
         residuals = operatorA * eigenvectors - ...
             bsxfun(@times, eigenvectors, eigenvalues');
-        if ~isempty(constraints)
-            gramY = 0.5 * (constraints' * constraints + ...
-                (constraints' * constraints)');
-            residuals = residuals - ...
-                constraints * (gramY \ (constraints' * residuals));
-        end
+        constraintSpace = constraints;
     else
         operatorBVectors = operatorB * eigenvectors;
         residuals = operatorA * eigenvectors - ...
             bsxfun(@times, operatorBVectors, eigenvalues');
-        if ~isempty(constraints)
-            operatorBConstraints = operatorB * constraints;
-            gramY = 0.5 * (constraints' * operatorBConstraints + ...
-                (constraints' * operatorBConstraints)');
-            residuals = residuals - operatorBConstraints * ...
-                (gramY \ (constraints' * residuals));
+        if isempty(constraints)
+            constraintSpace = [];
+        else
+            constraintSpace = operatorB * constraints;
+        end
+    end
+    if ~isempty(constraintSpace)
+        [orthoBasis, ~] = qr(constraintSpace, 0);
+        for pass = 1:2
+            residuals = residuals - orthoBasis * (orthoBasis' * residuals);
         end
     end
     residualNorms = sqrt(sum(abs(residuals).^2, 1));
