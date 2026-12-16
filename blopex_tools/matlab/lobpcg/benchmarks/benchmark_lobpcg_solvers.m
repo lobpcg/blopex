@@ -1,11 +1,11 @@
 function results = benchmark_lobpcg_solvers(mikotaSizes, sakuraiSizes, ...
     sakuraiInverseSizes, referenceJsonPath, diffJsonPath)
-%BENCHMARK_LOBPCG_SOLVERS Compare LOBPCG against EIGS and EIG on hard problems.
+%BENCHMARK_LOBPCG_SOLVERS Compare LOBPCG with SciPy's lobpcg, EIGS, and EIG on hard problems.
 %
 %   RESULTS = BENCHMARK_LOBPCG_SOLVERS() benchmarks LOBPCG (both sparse
-%   matrix and matrix-free function-handle forms) against built-in EIGS and
-%   dense EIG on three classic ill-conditioned benchmark families adapted
-%   from SciPy's benchmarks/benchmarks/sparse_linalg_lobpcg.py:
+%   matrix and matrix-free function-handle forms) against SciPy's lobpcg,
+%   built-in EIGS, and dense EIG on three classic ill-conditioned benchmark
+%   families adapted from SciPy's benchmarks/benchmarks/sparse_linalg_lobpcg.py:
 %
 %     1. MikotaPair (n = [128 256 512 1024 2048], m = 10):
 %        Generalized mass-spring eigenproblem K*x = lambda*M*x with exact
@@ -24,6 +24,18 @@ function results = benchmark_lobpcg_solvers(mikotaSizes, sakuraiSizes, ...
 %   SAKURAIINVERSESIZES, REFERENCEJSONPATH, DIFFJSONPATH) overrides the
 %   default problem sizes and JSON baseline/diff paths. Empty arguments []
 %   select defaults; pass NaN for a size list to skip that problem family.
+%
+%   SCIPY COMPARISON
+%   Each family also runs scipy.sparse.linalg.lobpcg ('scipy_lobpcg') through
+%   scipy_lobpcg_runner.py in a Python subprocess, set up as in SciPy's own
+%   benchmark, so it needs no Python interface and works in MATLAB and GNU
+%   Octave alike. The Python executable is BLOPEX_PYTHON if that environment
+%   variable is set, else python on the system path; if it cannot run SciPy,
+%   these rows are skipped. SciPy runs maxiter + 1 Rayleigh-Ritz steps, so it
+%   gets maxiter = maxIterations - 1. Its iteration count comes from its
+%   history as for LOBPCG, its failureFlag is 1 if its final residual norms
+%   exceed the tolerance (SciPy only warns), and its times are measured in
+%   Python, without the start-up and the data transfer.
 %
 %   ACCURACY GATING
 %   Every run verifies max(abs(exact - computed) ./ exact) <= accuracyTolerance
@@ -104,24 +116,25 @@ assert(strcmpi(resolvedLobpcgPath, expectedLobpcgPath), ...
 
 rngState = rng;
 rngCleanup = onCleanup(@() rng(rngState));
+useScipy = scipy_lobpcg_available();
 
 cases = {};
 for idx = 1:numel(mikotaSizes)
     n = mikotaSizes(idx);
     seed = 2100 + idx;
-    familyCases = run_mikota_cases(n, seed);
+    familyCases = run_mikota_cases(n, seed, useScipy);
     cases = [cases, familyCases]; %#ok<AGROW>
 end
 for idx = 1:numel(sakuraiSizes)
     n = sakuraiSizes(idx);
     seed = 2200 + idx;
-    familyCases = run_sakurai_direct_cases(n, seed);
+    familyCases = run_sakurai_direct_cases(n, seed, useScipy);
     cases = [cases, familyCases]; %#ok<AGROW>
 end
 for idx = 1:numel(sakuraiInverseSizes)
     n = sakuraiInverseSizes(idx);
     seed = 2300 + idx;
-    familyCases = run_sakurai_inverse_cases(n, seed);
+    familyCases = run_sakurai_inverse_cases(n, seed, useScipy);
     cases = [cases, familyCases]; %#ok<AGROW>
 end
 
@@ -134,7 +147,7 @@ update_reference_and_diff(results, referenceJsonPath, diffJsonPath);
 clear pathCleanup rngCleanup
 end
 
-function cases = run_mikota_cases(n, seed)
+function cases = run_mikota_cases(n, seed, useScipy)
 m = 10;
 solverTol = 1e-4;
 lobpcgMaxIter = 40;
@@ -146,7 +159,7 @@ initialVectors = make_initial_vectors(n, m, seed);
 fprintf('\nMikotaPair benchmark (n=%d, m=%d, seed=%d, accuracy tol=%.3e)\n', ...
     n, m, seed, accuracyTol);
 
-cases = cell(1, 3 + double(n <= 512));
+cases = cell(1, 3 + double(n <= 512) + double(useScipy));
 caseIdx = 0;
 
 % 1. LOBPCG with sparse K, M and single-precision tridiagonal Cholesky preconditioner.
@@ -163,14 +176,23 @@ cases{caseIdx} = run_timed_solver('mikota', n, m, seed, 'lobpcg_matrix_free', ..
     @() solve_mikota_lobpcg(initialVectors, Kfun, Mfun, d0, d1, ...
         solverTol, lobpcgMaxIter));
 
-% 3. Built-in EIGS ('sm' shift-invert in double precision).
+% 3. SciPy lobpcg with the float32 banded Cholesky preconditioner of K.
+if useScipy
+    caseIdx = caseIdx + 1;
+    cases{caseIdx} = run_timed_solver('mikota', n, m, seed, 'scipy_lobpcg', ...
+        solverTol, lobpcgMaxIter, accuracyTol, exactValues, ...
+        @() solve_scipy_lobpcg('mikota', Ksparse, Msparse, initialVectors, ...
+            solverTol, lobpcgMaxIter));
+end
+
+% 4. Built-in EIGS ('sm' shift-invert in double precision).
 caseIdx = caseIdx + 1;
 cases{caseIdx} = run_timed_solver('mikota', n, m, seed, 'eigs', ...
     solverTol, eigsMaxIter, accuracyTol, exactValues, ...
     @() solve_mikota_eigs(Ksparse, Msparse, m, solverTol, eigsMaxIter, ...
         initialVectors(:, 1)));
 
-% 4. Dense EIG baseline for n <= 512.
+% 5. Dense EIG baseline for n <= 512.
 if n <= 512
     Kdense = full(Ksparse);
     Mdense = full(Msparse);
@@ -181,7 +203,7 @@ if n <= 512
 end
 end
 
-function cases = run_sakurai_direct_cases(n, seed)
+function cases = run_sakurai_direct_cases(n, seed, useScipy)
 m = 3;
 solverTol = 1e-9;
 lobpcgMaxIter = 5000;
@@ -193,27 +215,34 @@ initialVectors = make_initial_vectors(n, m, seed);
 fprintf('\nSakurai direct benchmark (n=%d, m=%d, seed=%d, accuracy tol=%.3e)\n', ...
     n, m, seed, accuracyTol);
 
-cases = cell(1, 4);
-cases{1} = run_timed_solver('sakurai', n, m, seed, 'lobpcg_sparse', ...
+cases = {};
+cases{end + 1} = run_timed_solver('sakurai', n, m, seed, 'lobpcg_sparse', ...
     solverTol, lobpcgMaxIter, accuracyTol, exactValues, ...
     @() solve_lobpcg_standard(initialVectors, Ssparse, solverTol, lobpcgMaxIter));
 
-cases{2} = run_timed_solver('sakurai', n, m, seed, 'lobpcg_matrix_free', ...
+cases{end + 1} = run_timed_solver('sakurai', n, m, seed, 'lobpcg_matrix_free', ...
     solverTol, lobpcgMaxIter, accuracyTol, exactValues, ...
     @() solve_lobpcg_standard(initialVectors, Sfun, solverTol, lobpcgMaxIter));
 
-cases{3} = run_timed_solver('sakurai', n, m, seed, 'eigs', ...
+if useScipy
+    cases{end + 1} = run_timed_solver('sakurai', n, m, seed, 'scipy_lobpcg', ...
+        solverTol, lobpcgMaxIter, accuracyTol, exactValues, ...
+        @() solve_scipy_lobpcg('sakurai', Ssparse, [], initialVectors, ...
+            solverTol, lobpcgMaxIter));
+end
+
+cases{end + 1} = run_timed_solver('sakurai', n, m, seed, 'eigs', ...
     solverTol, eigsMaxIter, accuracyTol, exactValues, ...
     @() solve_sakurai_direct_eigs(Ssparse, m, solverTol, eigsMaxIter, ...
         initialVectors(:, 1)));
 
 Sdense = full(Ssparse);
-cases{4} = run_timed_solver('sakurai', n, m, seed, 'eig', ...
+cases{end + 1} = run_timed_solver('sakurai', n, m, seed, 'eig', ...
     0, 0, accuracyTol, exactValues, ...
     @() solve_dense_standard_eig(Sdense, m));
 end
 
-function cases = run_sakurai_inverse_cases(n, seed)
+function cases = run_sakurai_inverse_cases(n, seed, useScipy)
 m = 3;
 solverTol = 1e-9;
 lobpcgMaxIter = 8;
@@ -225,19 +254,26 @@ initialVectors = make_initial_vectors(n, m, seed);
 fprintf('\nSakurai inverse benchmark (n=%d, m=%d, seed=%d, accuracy tol=%.3e)\n', ...
     n, m, seed, accuracyTol);
 
-cases = cell(1, 3);
-cases{1} = run_timed_solver('sakurai_inverse', n, m, seed, 'lobpcg', ...
+cases = {};
+cases{end + 1} = run_timed_solver('sakurai_inverse', n, m, seed, 'lobpcg', ...
     solverTol, lobpcgMaxIter, accuracyTol, exactValues, ...
     @() solve_sakurai_inverse_lobpcg(initialVectors, Ssparse, solverTol, ...
         lobpcgMaxIter));
 
-cases{2} = run_timed_solver('sakurai_inverse', n, m, seed, 'eigs', ...
+if useScipy
+    cases{end + 1} = run_timed_solver('sakurai_inverse', n, m, seed, ...
+        'scipy_lobpcg', solverTol, lobpcgMaxIter, accuracyTol, exactValues, ...
+        @() solve_scipy_lobpcg('sakurai_inverse', Ssparse, [], initialVectors, ...
+            solverTol, lobpcgMaxIter));
+end
+
+cases{end + 1} = run_timed_solver('sakurai_inverse', n, m, seed, 'eigs', ...
     solverTol, eigsMaxIter, accuracyTol, exactValues, ...
     @() solve_sakurai_inverse_eigs(Ssparse, n, m, solverTol, eigsMaxIter, ...
         initialVectors(:, 1)));
 
 Sdense = full(Ssparse);
-cases{3} = run_timed_solver('sakurai_inverse', n, m, seed, 'eig', ...
+cases{end + 1} = run_timed_solver('sakurai_inverse', n, m, seed, 'eig', ...
     0, 0, accuracyTol, exactValues, ...
     @() solve_dense_standard_eig(Sdense, m));
 end
@@ -371,6 +407,76 @@ function count = lobpcg_iteration_count(lambdaHistory, maxIterations)
 % the last iterate and the postprocessing column: Rayleigh-Ritz steps + 1,
 % at most maxIterations.
 count = min(size(lambdaHistory, 2) - 1, maxIterations);
+end
+
+function available = scipy_lobpcg_available()
+% Whether scipy_lobpcg_runner.py runs; reports the SciPy version or the error.
+[status, output] = system([scipy_runner_command({'--version'}), ' 2>&1']);
+available = status == 0;
+if available
+    fprintf('SciPy %s lobpcg runs through scipy_lobpcg_runner.py\n', strtrim(output));
+else
+    fprintf('SciPy lobpcg runs skipped: %s\n', strtrim(output));
+end
+end
+
+function outcome = solve_scipy_lobpcg(problem, A, B, initialVectors, tol, maxIter)
+% scipy.sparse.linalg.lobpcg in a Python subprocess, set up by
+% scipy_lobpcg_runner.py as in SciPy's own benchmark. SciPy runs maxiter + 1
+% Rayleigh-Ritz steps, so maxiter = maxIter - 1 allows as many steps as
+% lobpcg with maxIterations = maxIter. Its histories have the same layout as
+% lobpcg's, one row per Rayleigh-Ritz step, so the iteration count is read
+% the same way.
+inputFile = [tempname, '.mat'];
+outputFile = [tempname, '.mat'];
+fileCleanup = onCleanup(@() delete_existing_files({inputFile, outputFile}));
+X = double(initialVectors); %#ok<NASGU>
+maxiter = maxIter - 1; %#ok<NASGU>
+if exist('OCTAVE_VERSION', 'builtin')
+    save('-v7', inputFile, 'problem', 'A', 'B', 'X', 'tol', 'maxiter');
+else
+    save(inputFile, 'problem', 'A', 'B', 'X', 'tol', 'maxiter', '-v7');
+end
+[status, output] = system([scipy_runner_command({inputFile, outputFile}), ' 2>&1']);
+if status ~= 0
+    error('BLOPEX:benchmark_lobpcg_solvers:ScipyFailed', ...
+        'scipy_lobpcg_runner.py failed for %s: %s', problem, strtrim(output));
+end
+result = load(outputFile);
+outcome = struct('eigenvalues', double(result.eigenvalues(:)), ...
+    'setupSeconds', double(result.setupSeconds), ...
+    'solverSeconds', double(result.solverSeconds), ...
+    'iterationCount', lobpcg_iteration_count(result.lambdaHistory.', maxIter), ...
+    'failureFlag', double(any(result.residualNormsHistory(end, :) > tol)));
+clear fileCleanup
+end
+
+function command = scipy_runner_command(arguments)
+% Shell command running scipy_lobpcg_runner.py with ARGUMENTS; the Python
+% executable is BLOPEX_PYTHON if set, else python on the system path.
+pythonExecutable = getenv('BLOPEX_PYTHON');
+if isempty(pythonExecutable)
+    pythonExecutable = 'python';
+end
+runner = fullfile(fileparts(mfilename('fullpath')), 'scipy_lobpcg_runner.py');
+parts = [{pythonExecutable, runner}, arguments];
+for index = 1:numel(parts)
+    if any(parts{index} == ' ')
+        parts{index} = ['"', parts{index}, '"'];
+    end
+end
+command = strjoin(parts, ' ');
+if ispc && command(1) == '"'
+    command = ['"', command, '"'];  % cmd /c removes the outermost quotes
+end
+end
+
+function delete_existing_files(files)
+for index = 1:numel(files)
+    if exist(files{index}, 'file') == 2
+        delete(files{index});
+    end
+end
 end
 
 function outcome = solve_sakurai_inverse_eigs(Ssparse, n, m, tol, maxIter, v0)

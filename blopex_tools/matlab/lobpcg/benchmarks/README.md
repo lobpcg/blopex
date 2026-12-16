@@ -20,10 +20,12 @@ Each benchmark automatically prioritizes the parent [`lobpcg/`](../README.md) di
     4. `mikota_constrained` ($n \in \{256, 512\}$, $m = 6$, $s = 3$): generalized `MikotaPair` with polynomial constraints `[1, t, t^2]` and a `single`-precision tridiagonal Cholesky preconditioner, comparing sparse and matrix-free `lobpcg` against exact projected dense `eig`.
   - Gates every run on convergence (`failureFlag == 0`), projected residual norm, normalized constraint violation $\| \hat{Y}^* B X \|_F$, $B$-orthonormality $\| X^* B X - I \|_F$, and eigenvalue accuracy before reporting speedups.
 - [`benchmark_lobpcg_solvers.m`](benchmark_lobpcg_solvers.m):
-  - Head-to-head accuracy-gated comparison of `lobpcg` (both sparse matrix and matrix-free function-handle forms) against built-in `eigs` and dense `eig` on three ill-conditioned benchmark families adapted from SciPy's `sparse_linalg_lobpcg.py`:
+  - Head-to-head accuracy-gated comparison of `lobpcg` (both sparse matrix and matrix-free function-handle forms) against SciPy's `lobpcg`, built-in `eigs`, and dense `eig` on three ill-conditioned benchmark families adapted from SciPy's `sparse_linalg_lobpcg.py`:
     1. `MikotaPair` ($n \in \{128, 256, 512, 1024, 2048\}$, $m = 10$): generalized pair with exact eigenvalues $1^2, \dots, m^2$ and `single`-precision tridiagonal Cholesky preconditioning for `lobpcg`.
     2. `Sakurai` direct ($n = 50$, $m = 3$): 5-diagonal SPD operator with $O(n^4)$ condition number.
     3. `Sakurai` inverse ($n \in \{500, 1000\}$, $m = 3$): exact sparse Cholesky inverse iteration comparing `lobpcg` on $-S^{-1}$, `eigs` (`'la'`) on $S^{-1}$, and dense `eig` on $S$.
+  - The `scipy_lobpcg` rows run `scipy.sparse.linalg.lobpcg` through [`scipy_lobpcg_runner.py`](scipy_lobpcg_runner.py) in a Python subprocess, with each problem set up as in SciPy's own benchmark. This needs no Python interface, so it works in MATLAB and GNU Octave alike. The Python executable is `BLOPEX_PYTHON` if that environment variable is set, otherwise `python` on the system path; if it cannot run SciPy, these rows are skipped.
+  - SciPy runs `maxiter + 1` Rayleigh-Ritz steps, so it gets `maxiter = maxIterations - 1`, and its iteration count is read from its history the same way as for `lobpcg`. Its `failureFlag` is 1 if its final residual norms exceed the tolerance, and its times are measured in Python, without the start-up and the data transfer.
 
 ## Reproducibility and JSON Artifacts
 
