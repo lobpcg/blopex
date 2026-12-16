@@ -42,6 +42,46 @@ See [`benchmarks/README.md`](benchmarks/README.md) for full details, JSON artifa
 - [`benchmarks/benchmark_lobpcg_constraints.m`](benchmarks/benchmark_lobpcg_constraints.m): Non-invariant linear constraints benchmark across 2-D/3-D Laplacians, 2-D generalized FEM with non-diagonal consistent mass matrices, and generalized `MikotaPair` with `single`-precision preconditioning.
 - [`benchmarks/benchmark_lobpcg_solvers.m`](benchmarks/benchmark_lobpcg_solvers.m): Accuracy-gated head-to-head comparison of `lobpcg` (sparse and matrix-free) against `eigs` and dense `eig` on `MikotaPair`, direct `Sakurai`, and inverse `Sakurai`.
 
+## Algorithm Improvements
+
+### Unified Non-Invariant Linear Constraints (`lobpcg.m`)
+
+Previously, [`lobpcg.m`](lobpcg.m) split linear constraint handling between a hard-coded default `CONVENTIONAL_CONSTRAINTS` branch and an unreachable, dormant `SYMMETRIC_CONSTRAINTS` branch. That legacy design worked reliably only when the constraint subspace $\operatorname{span}(Y)$ was $(A, B)$-invariant (for example, coordinate vectors or exact eigenvectors), and failed on general **non-invariant** constraints $Y^* B x = 0$:
+
+- **Stalled residual norms (`CONVENTIONAL_CONSTRAINTS`):** At a constrained eigenpair $(x, \lambda)$ in $\mathcal{S} = \{v : Y^* B v = 0\} = C^\perp$ (where $C = B Y$, or $C = Y$ when $B = I$), the KKT optimality condition is $A x - \lambda B x = B Y \mu \in \operatorname{span}(C)$. When $\operatorname{span}(Y)$ is not $(A, B)$-invariant, $B Y \mu \neq 0$ even at an exact constrained eigenpair. Measuring `residualNorms` on the unprojected residual $r_{\mathrm{raw}} = A x - \lambda B x$ therefore stalled at $\|B Y \mu\|_2 = O(1)$, preventing `failureFlag == 0` convergence and blocking the high-accuracy `explicitGramFlag` path.
+- **Broken generalized and preconditioned descent (`CONVENTIONAL_CONSTRAINTS`):** Applying $P_B T r_{\mathrm{raw}} = (I - Y (Y^* B Y)^{-1} Y^* B)\, T r_{\mathrm{raw}}$ when $B \neq c I$ or $T \neq B^{-1}$ neither vanished at $r_{\mathrm{raw}} = B Y \mu$ nor remained symmetric positive definite on $\mathcal{S}$, causing stagnation or convergence to inaccurate eigenvalues.
+- **Incomplete dormant branch (`SYMMETRIC_CONSTRAINTS`):** The unreachable branch lacked dual projection of frozen residuals, Euclidean projected residual measurement prior to $P_T^*$, primal $P_T$ re-projection after $T$, primal $P_B$ projection of initial `blockVectorX`, `mygather` support, and basis drift control.
+
+Both legacy constants and branches have been removed and replaced by a single unified constrained formulation (`hasConstraints = ~isempty(blockVectorY)`):
+
+1. **Constraint Basis Validation & Preprocessing:**
+   - Column-normalizes `blockVectorY` (rejecting zero or non-finite columns with `BLOPEX:lobpcg:ConstraintsNotFullRank`), verifies $G_{YB} = Y^* B Y$ via Cholesky when $B \neq I$, and builds a Euclidean-orthonormal basis $Q_C$ ($Q_C^* Q_C = I_s$) for $\operatorname{span}(C)$ via column-scaled Cholesky (raising `BLOPEX:lobpcg:ConstraintsNotFullRank` if rank-deficient).
+   - Precomputes $A Q_C$ (standard) or $A Y$ (generalized) once using a single $s$-column operator evaluation.
+   - When `operatorT` is supplied, precomputes $T Q_C$ (widened to `double` when $Q_C$ is `double` and `operatorT` returns `single`, preserving full `double` projection accuracy in mixed-precision solves) and $G_T = Q_C^* T Q_C$ (symmetrized when Hermitian within $10^{-6}$ relative Frobenius tolerance).
+   - Projects initial `blockVectorX` $B$-orthogonally onto $\mathcal{S}$ via two-pass DGKS $P_B$ and detects post-projection rank collapse (both column-norm collapse and scale-invariant Cholesky pivot collapse), raising `BLOPEX:lobpcg:ConstraintsTooTight` (standard) or `BLOPEX:lobpcg:InitialNotFullRank` (generalized).
+
+2. **Dual Orthogonal Residual Projection:**
+   - On every iteration, all columns of `blockVectorR` (active and frozen) are projected onto $C^\perp$ via two-pass DGKS $P_C = I - Q_C Q_C^*$ **before** measuring `residualNorms` and updating `activeMask`.
+   - `residualNorms` therefore equals the exact minimum 2-norm constrained residual $\min_\mu \|A x - \lambda B x - B Y \mu\|_2$, which vanishes at constrained eigenpairs for both invariant and non-invariant $Y$ and restores accurate convergence flagging, locking, and `explicitGramFlag` activation.
+
+3. **Symmetric Schur-Complement Projected Preconditioner:**
+   - When `operatorT` is provided, active projected residuals are preconditioned with the saddle-point Schur-complement operator $P_T T P_T^*$:
+
+     $$
+     P_T^* = I - Q_C G_T^{-1} (T Q_C)^*, \qquad P_T = I - (T Q_C) G_T^{-1} Q_C^*,
+     $$
+
+     applying $P_T^*$ before `operatorT` and two-pass DGKS $P_T$ after `operatorT`.
+   - Because $P_T^* P_C = P_T^*$ identically, applying $P_C$ first eliminates the $O(1)$ Lagrange-multiplier component without catastrophic cancellation, while $P_T T P_T^*$ maps into $\mathcal{S} = C^\perp$, remains Hermitian positive definite on $\mathcal{S}$ for any HPD $T$, and reduces directly to $P_C$ in the unpreconditioned ($T = I$) case.
+
+4. **Zero-Matvec Basis Drift Stabilization & Postprocessing:**
+   - Because $A x_* - \lambda_* B x_* = B Y \mu \neq 0$ for non-invariant constraints, even an $O(\varepsilon)$ leak $\delta = Q_C^* v$ in $[X, R, P]$ produces an $O(\delta)$ first-order Rayleigh-Ritz gradient toward the forbidden subspace $\operatorname{span}(Y)$ that can amplify exponentially across re-orthonormalization steps during prolonged iterations (e.g., `tolerance = 0`).
+   - Using the precomputed $A Q_C$ / $A Y$, `lobpcg.m` re-projects `blockVectorR` (and `blockVectorBR`) after `gramRBR` normalization, `blockVectorP` (and `blockVectorAP`, `blockVectorBP`) after `gramPBP` normalization, and `blockVectorX` (and `blockVectorAX`, `blockVectorBX`) after each Rayleigh-Ritz update via two-pass DGKS $P_B$ at **zero additional operator matvecs**.
+   - Postprocessing re-projects `blockVectorX` onto $\mathcal{S}$ before the final exact Rayleigh-Ritz step and applies two-pass $P_C$ to the final residual before reporting `Final Residual Norms`.
+
+5. **Format & Precision Compatibility:**
+   - Preserves sparse `double` storage where inputs are sparse, safely densifies sparse constraint bases when mixed with `single` dense operators/vectors, and remains compatible with MATLAB Parallel Computing Toolbox `codistributed` arrays.
+
 ## Quick Start
 
 ### Run All Unit Tests
