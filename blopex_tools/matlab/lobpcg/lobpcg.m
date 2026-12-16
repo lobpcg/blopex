@@ -94,9 +94,9 @@ function [blockVectorX,lambda,varargout] = ...
 % one of operatorT.
 %
 % Main memory requirements: 6 (9 if isempty(operatorB)=0) matrices of the
-% same size as blockVectorX, up to 5 matrices of the same size as
-% blockVectorY (if present), and two square matrices of the size
-% 3*blockSize.
+% same size as blockVectorX, 2 (3 if isempty(operatorB)=0) matrices of the
+% same size as blockVectorY (if present), one more if operatorT is also
+% given, and two square matrices of the size 3*blockSize.
 %
 % In all examples below, we use the Laplacian operator in a 20x20 square
 % with the mesh size 1 which can be generated in MATLAB by running
@@ -475,7 +475,14 @@ if hasConstraints
     else
         blockVectorQC = blockVectorQC / cholC;
     end
-    clear colNormsY colNormsC gramC cholC cholFlagC
+    % Keep only Q_C (and Y if operatorB is given): B*Y = Q_C*coordBY with
+    % the small upper triangular coordBY, so B*Y itself is not stored
+    if isempty(operatorB)
+        blockVectorY = [];
+    else
+        coordBY = cholC*diag(colNormsC);
+    end
+    clear blockVectorBY colNormsY colNormsC gramC cholC cholFlagC
 
     if ~isempty(operatorT)
         blockVectorTQC = mygather(feval(operatorT, blockVectorQC));
@@ -498,9 +505,6 @@ if hasConstraints
         if issparse(blockVectorY)
             blockVectorY = full(blockVectorY);
         end
-        if issparse(blockVectorBY)
-            blockVectorBY = full(blockVectorBY);
-        end
         if ~isempty(operatorT) && issparse(blockVectorTQC)
             blockVectorTQC = full(blockVectorTQC);
         end
@@ -516,7 +520,7 @@ if hasConstraints
                 blockVectorX = blockVectorX - blockVectorQC*projCoeffX;
             end
         else
-            projCoeffX = gramYB\mygather(full(blockVectorBY'*blockVectorX));
+            projCoeffX = gramYB\(coordBY'*mygather(full(blockVectorQC'*blockVectorX)));
             if issparse(blockVectorX) && issparse(blockVectorY) && isa(projCoeffX, 'double')
                 blockVectorX = blockVectorX - blockVectorY*sparse(projCoeffX);
             else
@@ -623,9 +627,6 @@ if hasConstraints
         end
         if issparse(blockVectorY)
             blockVectorY = full(blockVectorY);
-        end
-        if issparse(blockVectorBY)
-            blockVectorBY = full(blockVectorBY);
         end
         if ~isempty(operatorT) && issparse(blockVectorTQC)
             blockVectorTQC = full(blockVectorTQC);
@@ -737,9 +738,6 @@ for iterationNumber=1:maxIterations+1
             end
             if issparse(blockVectorY)
                 blockVectorY = full(blockVectorY);
-            end
-            if issparse(blockVectorBY)
-                blockVectorBY = full(blockVectorBY);
             end
             if ~isempty(operatorT) && issparse(blockVectorTQC)
                 blockVectorTQC = full(blockVectorTQC);
@@ -860,8 +858,8 @@ for iterationNumber=1:maxIterations+1
                         blockVectorQC*alphaR;
                 end
             else
-                alphaR = gramYB\mygather(full(blockVectorBY'*...
-                    blockVectorR(:,activeMask)));
+                alphaR = gramYB\(coordBY'*mygather(full(blockVectorQC'*...
+                    blockVectorR(:,activeMask))));
                 if issparse(blockVectorR) && issparse(blockVectorY) && isa(alphaR, 'double')
                     blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
                         blockVectorY*sparse(alphaR);
@@ -869,12 +867,12 @@ for iterationNumber=1:maxIterations+1
                     blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
                         blockVectorY*alphaR;
                 end
-                if issparse(blockVectorBR) && issparse(blockVectorBY) && isa(alphaR, 'double')
+                if issparse(blockVectorBR) && issparse(blockVectorQC) && isa(alphaR, 'double')
                     blockVectorBR(:,activeMask) = blockVectorBR(:,activeMask) - ...
-                        blockVectorBY*sparse(alphaR);
+                        blockVectorQC*sparse(coordBY*alphaR);
                 else
                     blockVectorBR(:,activeMask) = blockVectorBR(:,activeMask) - ...
-                        blockVectorBY*alphaR;
+                        blockVectorQC*(coordBY*alphaR);
                 end
             end
         end
@@ -1001,8 +999,8 @@ for iterationNumber=1:maxIterations+1
                             blockVectorAY*alphaP;
                     end
                 else
-                    alphaP = gramYB\mygather(full(blockVectorBY'*...
-                        blockVectorP(:,activeMask)));
+                    alphaP = gramYB\(coordBY'*mygather(full(blockVectorQC'*...
+                        blockVectorP(:,activeMask))));
                     if issparse(blockVectorP) && issparse(blockVectorY) && isa(alphaP, 'double')
                         blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
                             blockVectorY*sparse(alphaP);
@@ -1010,12 +1008,12 @@ for iterationNumber=1:maxIterations+1
                         blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
                             blockVectorY*alphaP;
                     end
-                    if issparse(blockVectorBP) && issparse(blockVectorBY) && isa(alphaP, 'double')
+                    if issparse(blockVectorBP) && issparse(blockVectorQC) && isa(alphaP, 'double')
                         blockVectorBP(:,activeMask) = blockVectorBP(:,activeMask) - ...
-                            blockVectorBY*sparse(alphaP);
+                            blockVectorQC*sparse(coordBY*alphaP);
                     else
                         blockVectorBP(:,activeMask) = blockVectorBP(:,activeMask) - ...
-                            blockVectorBY*alphaP;
+                            blockVectorQC*(coordBY*alphaP);
                     end
                     if issparse(blockVectorAP) && issparse(blockVectorAY) && isa(alphaP, 'double')
                         blockVectorAP(:,activeMask) = blockVectorAP(:,activeMask) - ...
@@ -1185,16 +1183,16 @@ for iterationNumber=1:maxIterations+1
                     blockVectorAX = blockVectorAX - blockVectorAY*alphaX;
                 end
             else
-                alphaX = gramYB\mygather(full(blockVectorBY'*blockVectorX));
+                alphaX = gramYB\(coordBY'*mygather(full(blockVectorQC'*blockVectorX)));
                 if issparse(blockVectorX) && issparse(blockVectorY) && isa(alphaX, 'double')
                     blockVectorX = blockVectorX - blockVectorY*sparse(alphaX);
                 else
                     blockVectorX = blockVectorX - blockVectorY*alphaX;
                 end
-                if issparse(blockVectorBX) && issparse(blockVectorBY) && isa(alphaX, 'double')
-                    blockVectorBX = blockVectorBX - blockVectorBY*sparse(alphaX);
+                if issparse(blockVectorBX) && issparse(blockVectorQC) && isa(alphaX, 'double')
+                    blockVectorBX = blockVectorBX - blockVectorQC*sparse(coordBY*alphaX);
                 else
-                    blockVectorBX = blockVectorBX - blockVectorBY*alphaX;
+                    blockVectorBX = blockVectorBX - blockVectorQC*(coordBY*alphaX);
                 end
                 if issparse(blockVectorAX) && issparse(blockVectorAY) && isa(alphaX, 'double')
                     blockVectorAX = blockVectorAX - blockVectorAY*sparse(alphaX);
@@ -1230,7 +1228,7 @@ if hasConstraints
                 blockVectorX = blockVectorX - blockVectorQC*projCoeffX;
             end
         else
-            projCoeffX = gramYB\mygather(full(blockVectorBY'*blockVectorX));
+            projCoeffX = gramYB\(coordBY'*mygather(full(blockVectorQC'*blockVectorX)));
             if issparse(blockVectorX) && issparse(blockVectorY) && isa(projCoeffX, 'double')
                 blockVectorX = blockVectorX - blockVectorY*sparse(projCoeffX);
             else
