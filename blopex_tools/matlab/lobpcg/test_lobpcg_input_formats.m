@@ -20,8 +20,10 @@
 %   8. Character-name A, B, and preconditioner functions.
 %
 % These eight combinations across three value types produce 24 serial test
-% cases. Function-handle and character-name helpers support the same
-% numeric type as the tested inputs.
+% cases, plus 6 mixed-format and mixed-precision cases (sparse/handle
+% operator mixes, double/single input mixes, complex A with real B, and
+% single-precision complex inputs). Function-handle and character-name
+% helpers support the same numeric type as the tested inputs.
 %
 % CODISTRIBUTED COMBINATIONS
 % When Parallel Computing Toolbox is installed and licensed, the script
@@ -32,10 +34,13 @@
 % VALIDATION
 % Every result is sorted by eigenvalue and its eigenvector phases are
 % normalized before comparison with a full double-precision reference.
-% Serial cases require failureFlag == 0. Codistributed cases require
-% matching eigenvalues and eigenvectors plus a relative generalized
-% residual norm no greater than 1e-5, because the convergence flag can be
-% conservative for mixed local/codistributed execution.
+% Both serial and codistributed cases require failureFlag == 0, matching
+% eigenvalues within comparisonTolerance, and matching eigenvectors plus a
+% relative generalized residual norm within
+% relativeResidualToleranceFactor * comparisonTolerance (1e-5 for
+% double/complex and 5e-2 for single). Unsupported runtime cases (such as
+% sparse single matrices in GNU Octave or codistributed arrays without
+% Parallel Computing Toolbox) are reported separately as skipped.
 %
 % The function temporarily prioritizes the sibling lobpcg.m on the MATLAB
 % path and reports the resolved implementation path. It removes only the
@@ -89,8 +94,10 @@ assert_expected_solution(reference, parameters);
 precisionNames = {'double', 'single', 'complex'};
 sparseFields = {'operatorA', 'operatorB', 'initialVectors', 'constraints'};
 resultsPerPrecision = 1 + numel(sparseFields) + 3;
-emptyResult = struct('name', '', 'passed', false, 'message', '');
-results = repmat(emptyResult, 1, numel(precisionNames) * resultsPerPrecision + 1);
+mixedCaseCount = 6;
+emptyResult = struct('name', '', 'passed', false, 'skipped', false, 'message', '');
+results = repmat(emptyResult, 1, ...
+    numel(precisionNames) * resultsPerPrecision + mixedCaseCount + 1);
 resultIndex = 0;
 for precisionIndex = 1:numel(precisionNames)
     precisionName = precisionNames{precisionIndex};
@@ -146,22 +153,93 @@ for precisionIndex = 1:numel(precisionNames)
         reference, comparisonTolerance));
 end
 
+% Mixed representation and mixed-precision combinations.
+doubleInputs = referenceInputs;
+singleInputs = make_inputs('single', initialReal, initialImaginary, parameters);
+complexInputs = make_inputs('complex', initialReal, initialImaginary, parameters);
+
 resultIndex = resultIndex + 1;
-results(resultIndex) = run_case('codistributed matrix and vector inputs', ...
-    @() verify_codistributed_inputs(referenceInputs, reference));
+results(resultIndex) = run_case('mixed sparse A with function-handle B and T', ...
+    @() assert_consistent(solve_lobpcg(doubleInputs, ...
+    sparse(doubleInputs.operatorA), ...
+    @(vectors) doubleInputs.operatorB * vectors, doubleInputs.preconditioner), ...
+    reference, parameters.comparisonTolerance));
+
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('mixed function-handle A with sparse B and character T', ...
+    @() assert_consistent(solve_lobpcg(doubleInputs, ...
+    @(vectors) doubleInputs.operatorA * vectors, ...
+    sparse(doubleInputs.operatorB), 'lobpcg_format_preconditioner'), ...
+    reference, parameters.comparisonTolerance));
+
+mixedSingleX = doubleInputs;
+mixedSingleX.initialVectors = singleInputs.initialVectors;
+mixedSingleX.residualTolerance = singleInputs.residualTolerance;
+mixedSingleX.expectedClass = 'single';
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('mixed double A/B/Y with single X', ...
+    @() assert_consistent(solve_lobpcg(mixedSingleX, ...
+    mixedSingleX.operatorA, mixedSingleX.operatorB, mixedSingleX.preconditioner), ...
+    reference, parameters.singleComparisonTolerance));
+
+mixedSingleA = doubleInputs;
+mixedSingleA.operatorA = singleInputs.operatorA;
+mixedSingleA.residualTolerance = singleInputs.residualTolerance;
+mixedSingleA.expectedClass = 'single';
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('mixed single A with double X/B/Y', ...
+    @() assert_consistent(solve_lobpcg(mixedSingleA, ...
+    mixedSingleA.operatorA, mixedSingleA.operatorB, mixedSingleA.preconditioner), ...
+    reference, parameters.singleComparisonTolerance));
+
+mixedComplexRealB = complexInputs;
+mixedComplexRealB.operatorB = doubleInputs.operatorB;
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('mixed complex A/X/Y with real B', ...
+    @() assert_consistent(solve_lobpcg(mixedComplexRealB, ...
+    mixedComplexRealB.operatorA, mixedComplexRealB.operatorB, ...
+    mixedComplexRealB.preconditioner), reference, parameters.comparisonTolerance));
+
+singleComplexInputs = complexInputs;
+singleComplexInputs.operatorA = single(complexInputs.operatorA);
+singleComplexInputs.operatorB = single(complexInputs.operatorB);
+singleComplexInputs.initialVectors = single(complexInputs.initialVectors);
+singleComplexInputs.constraints = single(complexInputs.constraints);
+singleComplexInputs.diagonal = single(complexInputs.diagonal);
+singleComplexInputs.residualTolerance = singleInputs.residualTolerance;
+singleComplexInputs.expectedClass = 'single';
+resultIndex = resultIndex + 1;
+results(resultIndex) = run_case('single complex full numeric inputs', ...
+    @() assert_consistent(solve_lobpcg(singleComplexInputs, ...
+    singleComplexInputs.operatorA, singleComplexInputs.operatorB, ...
+    singleComplexInputs.preconditioner), ...
+    reference, parameters.singleComparisonTolerance));
+
+resultIndex = resultIndex + 1;
+if has_parallel_support()
+    results(resultIndex) = run_case('codistributed matrix and vector inputs', ...
+        @() verify_codistributed_inputs(referenceInputs, reference));
+else
+    results(resultIndex) = skip_case('codistributed matrix and vector inputs', ...
+        'Parallel Computing Toolbox is unavailable');
+end
 
 passed = sum([results.passed]);
-fprintf('\nLOBPCG input-format consistency suite: %d passed, %d failed.\n', ...
-    passed, numel(results) - passed);
-for result = results(~[results.passed])
+skipped = sum([results.skipped]);
+failedMask = ~[results.passed] & ~[results.skipped];
+failed = sum(failedMask);
+fprintf('\nLOBPCG input-format consistency suite: %d passed, %d skipped, %d failed.\n', ...
+    passed, skipped, failed);
+for result = results(failedMask)
     fprintf('  FAIL: %s\n%s\n', result.name, result.message);
 end
 clear helperCleanup pathCleanup rngCleanup
-assert(passed == numel(results), 'LOBPCG input-format consistency suite failed.');
+assert(failed == 0 && (passed + skipped) == numel(results), ...
+    'LOBPCG input-format consistency suite failed.');
 end
 
 function result = run_case(name, testFunction)
-    result = struct('name', name, 'passed', false, 'message', '');
+    result = struct('name', name, 'passed', false, 'skipped', false, 'message', '');
     try
         testFunction();
         result.passed = true;
@@ -177,7 +255,7 @@ function result = run_case(name, testFunction)
 end
 
 function result = skip_case(name, reason)
-    result = struct('name', name, 'passed', true, 'message', '');
+    result = struct('name', name, 'passed', false, 'skipped', true, 'message', reason);
     fprintf('SKIP: %s (%s)\n', name, reason);
 end
 

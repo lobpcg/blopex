@@ -62,16 +62,28 @@ blockSizeSequential = exampleSettings.sequentialBlockSize;
 sequentialBlockCount = exampleSettings.sequentialBlockCount;
 X_sequential = zeros(n, blockSizeSequential * sequentialBlockCount);
 lambdaAll = zeros(blockSizeSequential * sequentialBlockCount, 1);
+failureSequential = ones(1, sequentialBlockCount);
 for blockIndex = 1:sequentialBlockCount
-    [X_block, lambda_block] = lobpcg(randn(n, blockSizeSequential), ...
+    [X_block, lambda_block, failure_block] = lobpcg(randn(n, blockSizeSequential), ...
         operatorA, X_sequential(:, 1:(blockIndex - 1) * blockSizeSequential), ...
         exampleSettings.standardTolerance, ...
         exampleSettings.sequentialMaxIterations, exampleSettings.verbosity);
+    failureSequential(blockIndex) = failure_block;
+    fprintf('Sequential block %d/%d convergence flag: %d\n', ...
+        blockIndex, sequentialBlockCount, failure_block);
     blockRange = (blockIndex - 1) * blockSizeSequential + (1:blockSizeSequential);
     X_sequential(:, blockRange) = X_block;
     lambdaAll(blockRange) = lambda_block;
 end
-fprintf('Sequential solve returned %d eigenvectors.\n', size(X_sequential, 2));
+fprintf('Sequential solve returned %d eigenvectors (convergence flags: %s).\n', ...
+    size(X_sequential, 2), mat2str(failureSequential));
+if any(failureSequential ~= 0)
+    warning('BLOPEX:lobpcg_examples:SequentialBlockNotConverged', ...
+        'One or more sequential constrained blocks did not fully converge (flags: %s).', ...
+        mat2str(failureSequential));
+else
+    fprintf('All %d sequential constrained blocks converged.\n', sequentialBlockCount);
+end
 disp('Eigenvalues from sequential constrained blocks:');
 disp(lambdaAll.');
 

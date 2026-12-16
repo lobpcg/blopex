@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "20261003T174220",
+  "generatedAt": "20261028T155431",
   "referenceGeneratedAt": "20261003T144915",
   "matlabVersion": "26.2.0.3386108 (R2026b)",
   "comparisons": [
@@ -16,13 +16,15 @@
         "status": "matched",
         "current": {
           "iterationLimit": 2000,
-          "iterations": 367,
+          "iterations": 422,
           "failureFlag": 0,
-          "solverSeconds": 18.6920858,
-          "maxEigenvalueError": 2.9143354396410359E-16,
-          "eigenvectorSubspaceError": 6.857866469944678E-8,
-          "relativeResidual": 3.2397695489541783E-7,
-          "orthogonalityError": 1.4702192865383574E-15
+          "lastWarningId": "",
+          "solverSeconds": 26.8780574,
+          "maxEigenvalueError": 3.677613769070831E-16,
+          "eigenvectorSubspaceError": 7.7525306198920539E-8,
+          "maxResidualNorm": 9.63829424606125E-9,
+          "relativeResidual": 2.5954185497130714E-7,
+          "orthogonalityError": 7.4087212258433481E-16
         },
         "reference": {
           "iterationLimit": 2000,
@@ -35,12 +37,13 @@
           "orthogonalityError": 1.8350836375831495E-15
         },
         "delta": {
-          "iterations": -10,
-          "solverSeconds": -10.083727302722167,
-          "maxEigenvalueError": -1.0755285551056204E-16,
-          "eigenvectorSubspaceError": -8.8613039933605389E-9,
-          "relativeResidual": 3.4473412270251056E-8,
-          "orthogonalityError": -3.64864351044792E-16,
+          "iterations": 45,
+          "solverSeconds": -1.8977557027221685,
+          "maxEigenvalueError": -3.1225022567582528E-17,
+          "eigenvectorSubspaceError": 8.5337506113219242E-11,
+          "maxResidualNorm": null,
+          "relativeResidual": -2.9961687653859636E-8,
+          "orthogonalityError": -1.0942115149988145E-15,
           "failureFlagChanged": false
         }
       },
@@ -48,13 +51,15 @@
         "status": "matched",
         "current": {
           "iterationLimit": 400,
-          "iterations": 55,
+          "iterations": 80,
           "failureFlag": 0,
-          "solverSeconds": 3.1220557,
-          "maxEigenvalueError": 7.28583859910259E-17,
-          "eigenvectorSubspaceError": 3.3052115829540404E-8,
-          "relativeResidual": 3.6783124513662255E-7,
-          "orthogonalityError": 9.8885169906345346E-16
+          "lastWarningId": "",
+          "solverSeconds": 5.7124166,
+          "maxEigenvalueError": 8.6736173798840355E-17,
+          "eigenvectorSubspaceError": 3.3797328674826927E-8,
+          "maxResidualNorm": 8.1210623721594816E-9,
+          "relativeResidual": 2.8778460102240234E-7,
+          "orthogonalityError": 1.3908398638233129E-15
         },
         "reference": {
           "iterationLimit": 400,
@@ -67,12 +72,13 @@
           "orthogonalityError": 1.2287150155222739E-15
         },
         "delta": {
-          "iterations": -5,
-          "solverSeconds": -2.3457732890289305,
-          "maxEigenvalueError": 7.28583859910259E-17,
-          "eigenvectorSubspaceError": 8.522317825728441E-10,
-          "relativeResidual": 1.7905913050650271E-8,
-          "orthogonalityError": -2.3986331645882047E-16,
+          "iterations": 20,
+          "solverSeconds": 0.2445876109710694,
+          "maxEigenvalueError": 8.6736173798840355E-17,
+          "eigenvectorSubspaceError": 1.5974446278593674E-9,
+          "maxResidualNorm": null,
+          "relativeResidual": -6.2140731063569933E-8,
+          "orthogonalityError": 1.6212484830103902E-16,
           "failureFlagChanged": false
         }
       }
@@ -89,13 +95,15 @@
         "status": "matched",
         "current": {
           "iterationLimit": 2000,
-          "iterations": 1686,
+          "iterations": 999,
           "failureFlag": 0,
-          "solverSeconds": 150.4557291,
-          "maxEigenvalueError": 9.6866958898544908E-15,
-          "eigenvectorSubspaceError": 7.8516756460000477E-7,
-          "relativeResidual": 8.02866561244936E-8,
-          "orthogonalityError": 4.2604701850227164E-15
+          "lastWarningId": "",
+          "solverSeconds": 176.1357797,
+          "maxEigenvalueError": 5.4123372450476381E-16,
+          "eigenvectorSubspaceError": 9.7058105789407064E-8,
+          "maxResidualNorm": 9.7893658185704115E-9,
+          "relativeResidual": 1.0787694380863963E-7,
+          "orthogonalityError": 5.6405391350070012E-15
         },
         "reference": {
           "iterationLimit": 2000,
@@ -108,12 +116,13 @@
           "orthogonalityError": 5.9917165532478943E-15
         },
         "delta": {
-          "iterations": 898,
-          "solverSeconds": 7.5730620353332654,
-          "maxEigenvalueError": 8.7985174701543656E-15,
-          "eigenvectorSubspaceError": 6.2070150244870616E-7,
-          "relativeResidual": -2.950229955667153E-8,
-          "orthogonalityError": -1.7312463682251779E-15,
+          "iterations": 211,
+          "solverSeconds": 33.253112635333252,
+          "maxEigenvalueError": -3.4694469519536142E-16,
+          "eigenvectorSubspaceError": -6.7407956361891521E-8,
+          "maxResidualNorm": null,
+          "relativeResidual": -1.9120118725255E-9,
+          "orthogonalityError": -3.5117741824089303E-16,
           "failureFlagChanged": false
         }
       },
@@ -121,13 +130,15 @@
         "status": "matched",
         "current": {
           "iterationLimit": 400,
-          "iterations": 185,
+          "iterations": 165,
           "failureFlag": 0,
-          "solverSeconds": 22.9719845,
-          "maxEigenvalueError": 6.6613381477509392E-16,
-          "eigenvectorSubspaceError": 1.9853374177758383E-7,
-          "relativeResidual": 1.1122206847502911E-7,
-          "orthogonalityError": 4.3388872582168741E-15
+          "lastWarningId": "",
+          "solverSeconds": 39.9759698,
+          "maxEigenvalueError": 3.7470027081099033E-16,
+          "eigenvectorSubspaceError": 1.4342109628949125E-7,
+          "maxResidualNorm": 9.5738992169714544E-9,
+          "relativeResidual": 1.1310355905422907E-7,
+          "orthogonalityError": 5.3714027037461931E-15
         },
         "reference": {
           "iterationLimit": 400,
@@ -140,12 +151,13 @@
           "orthogonalityError": 6.0710102147870493E-15
         },
         "delta": {
-          "iterations": 5,
-          "solverSeconds": -16.07848847477722,
-          "maxEigenvalueError": 2.4980018054066022E-16,
-          "eigenvectorSubspaceError": 6.0851207106203641E-8,
-          "relativeResidual": 8.2039324499628441E-9,
-          "orthogonalityError": -1.7321229565701753E-15,
+          "iterations": -15,
+          "solverSeconds": 0.92549682522277976,
+          "maxEigenvalueError": -4.163336342344337E-17,
+          "eigenvectorSubspaceError": 5.7385616181110618E-9,
+          "maxResidualNorm": null,
+          "relativeResidual": 1.0085423029162802E-8,
+          "orthogonalityError": -6.9960751104085621E-16,
           "failureFlagChanged": false
         }
       }
@@ -162,13 +174,15 @@
         "status": "matched",
         "current": {
           "iterationLimit": 2000,
-          "iterations": 487,
+          "iterations": 304,
           "failureFlag": 0,
-          "solverSeconds": 20.2705591,
-          "maxEigenvalueError": 1.922767500772693E-14,
-          "eigenvectorSubspaceError": 3.9420061859019296E-7,
-          "relativeResidual": 1.7047205596029946E-6,
-          "orthogonalityError": 1.6375228659153351E-15
+          "lastWarningId": "",
+          "solverSeconds": 26.7916965,
+          "maxEigenvalueError": 5.134781488891349E-16,
+          "eigenvectorSubspaceError": 9.165506298868082E-8,
+          "maxResidualNorm": 1.1840838699199264E-8,
+          "relativeResidual": 3.9984534776953868E-7,
+          "orthogonalityError": 1.381442262569826E-15
         },
         "reference": {
           "iterationLimit": 2000,
@@ -181,12 +195,13 @@
           "orthogonalityError": 1.6892420850393295E-15
         },
         "delta": {
-          "iterations": -75,
-          "solverSeconds": -21.459478827627564,
-          "maxEigenvalueError": 1.8773177457021006E-14,
-          "eigenvectorSubspaceError": 3.0502386812316358E-7,
-          "relativeResidual": 1.4193000965672491E-6,
-          "orthogonalityError": -5.1719219123994343E-17,
+          "iterations": -258,
+          "solverSeconds": -14.938341427627563,
+          "maxEigenvalueError": 5.8980598183211441E-17,
+          "eigenvectorSubspaceError": 2.4783125216514189E-9,
+          "maxResidualNorm": null,
+          "relativeResidual": 1.1442488473379324E-7,
+          "orthogonalityError": -3.0779982246950345E-16,
           "failureFlagChanged": false
         }
       },
@@ -196,11 +211,13 @@
           "iterationLimit": 400,
           "iterations": 55,
           "failureFlag": 0,
-          "solverSeconds": 2.9423722,
-          "maxEigenvalueError": 6.0368376963992887E-16,
-          "eigenvectorSubspaceError": 8.10392847010389E-8,
-          "relativeResidual": 6.6914016948509206E-7,
-          "orthogonalityError": 1.3086538367782502E-15
+          "lastWarningId": "",
+          "solverSeconds": 4.7909806,
+          "maxEigenvalueError": 1.3530843112619095E-16,
+          "eigenvectorSubspaceError": 4.39886031116205E-8,
+          "maxResidualNorm": 1.0713277728076552E-8,
+          "relativeResidual": 4.5530970758152853E-7,
+          "orthogonalityError": 1.2567066035148791E-15
         },
         "reference": {
           "iterationLimit": 400,
@@ -214,11 +231,12 @@
         },
         "delta": {
           "iterations": -12,
-          "solverSeconds": -2.3704928188446046,
-          "maxEigenvalueError": 6.0368376963992887E-16,
-          "eigenvectorSubspaceError": 5.101262144497427E-8,
-          "relativeResidual": 2.8156856023348258E-7,
-          "orthogonalityError": 3.9422079799203718E-17,
+          "solverSeconds": -0.52188441884460435,
+          "maxEigenvalueError": 1.3530843112619095E-16,
+          "eigenvectorSubspaceError": 1.3961939855555866E-8,
+          "maxResidualNorm": null,
+          "relativeResidual": 6.7738098329919047E-8,
+          "orthogonalityError": -1.2525153464167407E-17,
           "failureFlagChanged": false
         }
       }
@@ -235,13 +253,15 @@
         "status": "matched",
         "current": {
           "iterationLimit": 2000,
-          "iterations": 562,
+          "iterations": 524,
           "failureFlag": 0,
-          "solverSeconds": 79.346722,
-          "maxEigenvalueError": 1.4918621893400541E-15,
-          "eigenvectorSubspaceError": 8.8227306292981574E-8,
-          "relativeResidual": 1.5986262270791367E-7,
-          "orthogonalityError": 3.4912555876887518E-15
+          "lastWarningId": "",
+          "solverSeconds": 114.5497336,
+          "maxEigenvalueError": 4.1217029789208937E-15,
+          "eigenvectorSubspaceError": 1.8716910404290829E-7,
+          "maxResidualNorm": 3.0863215201802856E-8,
+          "relativeResidual": 2.0323705632622293E-7,
+          "orthogonalityError": 2.701142948259168E-15
         },
         "reference": {
           "iterationLimit": 2000,
@@ -254,12 +274,13 @@
           "orthogonalityError": 4.9063627165230268E-15
         },
         "delta": {
-          "iterations": -5,
-          "solverSeconds": -46.843258030059815,
-          "maxEigenvalueError": 6.591949208711867E-16,
-          "eigenvectorSubspaceError": 1.2928926369062703E-9,
-          "relativeResidual": 3.1937528583108479E-8,
-          "orthogonalityError": -1.415107128834275E-15,
+          "iterations": -43,
+          "solverSeconds": -11.640246430059818,
+          "maxEigenvalueError": 3.2890357104520263E-15,
+          "eigenvectorSubspaceError": 1.0023469038683298E-7,
+          "maxResidualNorm": null,
+          "relativeResidual": 7.5311962201417739E-8,
+          "orthogonalityError": -2.2052197682638588E-15,
           "failureFlagChanged": false
         }
       },
@@ -269,11 +290,13 @@
           "iterationLimit": 400,
           "iterations": 97,
           "failureFlag": 0,
-          "solverSeconds": 16.9687886,
-          "maxEigenvalueError": 1.2073675392798577E-15,
-          "eigenvectorSubspaceError": 1.137771534576417E-7,
-          "relativeResidual": 2.09914790780678E-7,
-          "orthogonalityError": 3.4872531043833141E-15
+          "lastWarningId": "",
+          "solverSeconds": 28.4001711,
+          "maxEigenvalueError": 3.9759862069388419E-15,
+          "eigenvectorSubspaceError": 8.5747633912917883E-8,
+          "maxResidualNorm": 5.8398773797982007E-8,
+          "relativeResidual": 3.5565263354984758E-7,
+          "orthogonalityError": 4.3398611205253672E-15
         },
         "reference": {
           "iterationLimit": 400,
@@ -287,11 +310,12 @@
         },
         "delta": {
           "iterations": 4,
-          "solverSeconds": -10.773870491949463,
-          "maxEigenvalueError": -2.1024848528838902E-15,
-          "eigenvectorSubspaceError": 2.306978414907014E-10,
-          "relativeResidual": -1.2408174642812366E-7,
-          "orthogonalityError": -1.1970070305164596E-15,
+          "solverSeconds": 0.65751200805053855,
+          "maxEigenvalueError": 6.6613381477509392E-16,
+          "eigenvectorSubspaceError": -2.7798821703233112E-8,
+          "maxResidualNorm": null,
+          "relativeResidual": 2.1656096341045928E-8,
+          "orthogonalityError": -3.443990143744065E-16,
           "failureFlagChanged": false
         }
       }

@@ -1,0 +1,255 @@
+{
+  "schemaVersion": 1,
+  "benchmarkName": "3-D Dirichlet Laplacian LOBPCG comparison",
+  "generatedAt": "20261028T172129",
+  "runtime": "MATLAB",
+  "matlabVersion": "26.2.0.3386108 (R2026b)",
+  "runs": [
+    {
+      "gridShape": [
+        49,
+        50,
+        51
+      ],
+      "boundaryConditions": [
+        "DD",
+        "DD",
+        "DD"
+      ],
+      "matrixOrder": 124950,
+      "nonzeroCount": 859652,
+      "referenceSubspaceCount": 4,
+      "blockSize": 4,
+      "seed": 1732,
+      "tolerance": 1E-8,
+      "exactEigenvalues": [
+        0.011388777222733777,
+        0.022322137473260732,
+        0.022754415352950415,
+        0.023212831450321238
+      ],
+      "matrixBuildSeconds": 0.0913819,
+      "referenceEigenvectorSeconds": 0.1145049,
+      "preconditionerSetupSeconds": 0.0066178,
+      "iterationReductionFactor": 5.275,
+      "solverSpeedup": 4.7496501106450335,
+      "totalSpeedup": 4.74402518342303,
+      "unpreconditioned": {
+        "iterationLimit": 2000,
+        "iterations": 422,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 26.5097318,
+        "maxEigenvalueError": 3.677613769070831E-16,
+        "eigenvectorSubspaceError": 7.7525306198920539E-8,
+        "maxResidualNorm": 9.63829424606125E-9,
+        "relativeResidual": 2.5954185497130714E-7,
+        "orthogonalityError": 7.4087212258433481E-16
+      },
+      "modifiedIncompleteCholesky": {
+        "iterationLimit": 400,
+        "iterations": 80,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 5.5814073,
+        "maxEigenvalueError": 8.6736173798840355E-17,
+        "eigenvectorSubspaceError": 3.3797328674826927E-8,
+        "maxResidualNorm": 8.1210623721594816E-9,
+        "relativeResidual": 2.8778460102240234E-7,
+        "orthogonalityError": 1.3908398638233129E-15
+      }
+    },
+    {
+      "gridShape": [
+        49,
+        50,
+        51
+      ],
+      "boundaryConditions": [
+        "DD",
+        "DD",
+        "DD"
+      ],
+      "matrixOrder": 124950,
+      "nonzeroCount": 859652,
+      "referenceSubspaceCount": 19,
+      "blockSize": 19,
+      "seed": 1733,
+      "tolerance": 1E-8,
+      "exactEigenvalues": [
+        0.011388777222733777,
+        0.022322137473260732,
+        0.022754415352950415,
+        0.023212831450321238,
+        0.033687775603477368,
+        0.034146191700848191,
+        0.034578469580537875,
+        0.040500071775081539,
+        0.041649235329018368,
+        0.042867732621899544,
+        0.045511829831064832,
+        0.05186570990529818,
+        0.052324126002669,
+        0.052582595579545324,
+        0.053473289556605831,
+        0.0538010928724265,
+        0.054233370752116178,
+        0.063689764132885629,
+        0.064406649807132788
+      ],
+      "matrixBuildSeconds": 0.0913819,
+      "referenceEigenvectorSeconds": 0.11292440000000001,
+      "preconditionerSetupSeconds": 0.0066178,
+      "iterationReductionFactor": 6.0545454545454547,
+      "solverSpeedup": 4.6388662272848826,
+      "totalSpeedup": 4.6377826439057133,
+      "unpreconditioned": {
+        "iterationLimit": 2000,
+        "iterations": 999,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 131.3933976,
+        "maxEigenvalueError": 5.4123372450476381E-16,
+        "eigenvectorSubspaceError": 9.7058105789407064E-8,
+        "maxResidualNorm": 9.7893658185704115E-9,
+        "relativeResidual": 1.0787694380863963E-7,
+        "orthogonalityError": 5.6405391350070012E-15
+      },
+      "modifiedIncompleteCholesky": {
+        "iterationLimit": 400,
+        "iterations": 165,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 28.3244636,
+        "maxEigenvalueError": 3.7470027081099033E-16,
+        "eigenvectorSubspaceError": 1.4342109628949125E-7,
+        "maxResidualNorm": 9.5738992169714544E-9,
+        "relativeResidual": 1.1310355905422907E-7,
+        "orthogonalityError": 5.3714027037461931E-15
+      }
+    },
+    {
+      "gridShape": [
+        50,
+        50,
+        50
+      ],
+      "boundaryConditions": [
+        "DD",
+        "DD",
+        "DD"
+      ],
+      "matrixOrder": 125000,
+      "nonzeroCount": 860000,
+      "referenceSubspaceCount": 4,
+      "blockSize": 4,
+      "seed": 1734,
+      "tolerance": 1E-8,
+      "exactEigenvalues": [
+        0.01138002757773553,
+        0.022745665707952167,
+        0.022745665707952171,
+        0.022745665707952171
+      ],
+      "matrixBuildSeconds": 0.0491371,
+      "referenceEigenvectorSeconds": 0.051427600000000004,
+      "preconditionerSetupSeconds": 0.0079427,
+      "iterationReductionFactor": 5.5272727272727273,
+      "solverSpeedup": 5.027071520504407,
+      "totalSpeedup": 5.0154447772572128,
+      "unpreconditioned": {
+        "iterationLimit": 2000,
+        "iterations": 304,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 17.2240229,
+        "maxEigenvalueError": 5.134781488891349E-16,
+        "eigenvectorSubspaceError": 9.165506298868082E-8,
+        "maxResidualNorm": 1.1840838699199264E-8,
+        "relativeResidual": 3.9984534776953868E-7,
+        "orthogonalityError": 1.381442262569826E-15
+      },
+      "modifiedIncompleteCholesky": {
+        "iterationLimit": 400,
+        "iterations": 55,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 3.4262538,
+        "maxEigenvalueError": 1.3530843112619095E-16,
+        "eigenvectorSubspaceError": 4.39886031116205E-8,
+        "maxResidualNorm": 1.0713277728076552E-8,
+        "relativeResidual": 4.5530970758152853E-7,
+        "orthogonalityError": 1.2567066035148791E-15
+      }
+    },
+    {
+      "gridShape": [
+        50,
+        50,
+        50
+      ],
+      "boundaryConditions": [
+        "DD",
+        "DD",
+        "DD"
+      ],
+      "matrixOrder": 125000,
+      "nonzeroCount": 860000,
+      "referenceSubspaceCount": 20,
+      "blockSize": 19,
+      "seed": 1735,
+      "tolerance": 1E-8,
+      "exactEigenvalues": [
+        0.01138002757773553,
+        0.022745665707952167,
+        0.022745665707952171,
+        0.022745665707952171,
+        0.034111303838168808,
+        0.034111303838168808,
+        0.034111303838168808,
+        0.041640485684020123,
+        0.041640485684020123,
+        0.041640485684020123,
+        0.045476941968385448,
+        0.053006123814236757,
+        0.053006123814236757,
+        0.053006123814236764,
+        0.053006123814236764,
+        0.053006123814236764,
+        0.053006123814236764,
+        0.0643717619444534,
+        0.0643717619444534
+      ],
+      "matrixBuildSeconds": 0.0491371,
+      "referenceEigenvectorSeconds": 0.0738868,
+      "preconditionerSetupSeconds": 0.0079427,
+      "iterationReductionFactor": 5.4020618556701034,
+      "solverSpeedup": 4.1236353252827334,
+      "totalSpeedup": 4.1221059361643251,
+      "unpreconditioned": {
+        "iterationLimit": 2000,
+        "iterations": 524,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 88.2774061,
+        "maxEigenvalueError": 4.1217029789208937E-15,
+        "eigenvectorSubspaceError": 1.8716910404290829E-7,
+        "maxResidualNorm": 3.0863215201802856E-8,
+        "relativeResidual": 2.0323705632622293E-7,
+        "orthogonalityError": 2.701142948259168E-15
+      },
+      "modifiedIncompleteCholesky": {
+        "iterationLimit": 400,
+        "iterations": 97,
+        "failureFlag": 0,
+        "lastWarningId": "",
+        "solverSeconds": 21.4076656,
+        "maxEigenvalueError": 3.9759862069388419E-15,
+        "eigenvectorSubspaceError": 8.5747633912917883E-8,
+        "maxResidualNorm": 5.8398773797982007E-8,
+        "relativeResidual": 3.5565263354984758E-7,
+        "orthogonalityError": 4.3398611205253672E-15
+      }
+    }
+  ]
+}

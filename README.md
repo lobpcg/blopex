@@ -30,10 +30,10 @@ How to use it
 
 - `blopex_petsc` and `blopex_hypre` are provided for reference only.
 
-Alternative MATLAB Implementaion of LOBPCG in BLOPEX
-----------------------------------------------------
+Alternative MATLAB Implementation of LOBPCG in BLOPEX
+-----------------------------------------------------
 
-- A native MATLAB/Octave code is available at `blopex_tool/matlab/lobpcg`, see also [Matlab Central][matlabcentral1].
+- A native MATLAB/Octave implementation (with runnable examples, unit tests, and MATLAB/Octave benchmarks) is available at [`blopex_tools/matlab/lobpcg`](blopex_tools/matlab/lobpcg/README.md); see also [Matlab Central][matlabcentral1].
 
 Alternative Implementaions of LOBPCG outside of BLOPEX
 ------------------------------------------------------
