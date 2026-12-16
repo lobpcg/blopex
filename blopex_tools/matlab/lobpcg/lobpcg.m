@@ -250,8 +250,8 @@ end
 failureFlag = 1;
 if nargin < 2
     error('BLOPEX:lobpcg:NotEnoughInputs',...
-        strcat('There must be at least 2 input arguments: ',...
-        'blockVectorX and operatorA'));
+        ['There must be at least 2 input arguments: ',...
+        'blockVectorX and operatorA']);
 end
 if nargin > 8
     warning('BLOPEX:lobpcg:TooManyInputs',...
@@ -284,8 +284,8 @@ for j = 1:nargin-2
             operatorB = varargin{j};
         else
             error('BLOPEX:lobpcg:TooManyMatrixInputs',...
-                strcat('Too many matrix input arguments. ',...
-                'Preconditioner operatorT must be an M-function'));
+                ['Too many matrix input arguments. ',...
+                'Preconditioner operatorT must be an M-function']);
         end
     elseif isequal(size(varargin{j},1),n) && size(varargin{j},2) < n
         if isempty(blockVectorY)
@@ -840,8 +840,8 @@ for iterationNumber=1:maxIterations+1
                 blockVectorBR(:,activeMask)/gramRBR;
         else
             warning('BLOPEX:lobpcg:ResidualNotFullRankOrElse',...
-                strcat('The residual is not full rank or/and operatorB ',...
-                'is not positive definite.'));
+                ['The residual is not full rank or/and operatorB ',...
+                'is not positive definite.']);
             break
         end
     end
@@ -974,8 +974,8 @@ for iterationNumber=1:maxIterations+1
                 restart = 0;
             else
                 warning('BLOPEX:lobpcg:DirectionNotFullRank',...
-                    strcat('The direction matrix is not full rank ',...
-                    'or/and operatorB is not positive definite.'));
+                    ['The direction matrix is not full rank ',...
+                    'or/and operatorB is not positive definite.']);
                 restart = 1;
             end
         end
