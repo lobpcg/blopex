@@ -866,6 +866,7 @@ for iterationNumber=1:maxIterations
             else
                 warning('BLOPEX:lobpcg:IllConditioning',...
                     'Gramm matrix ill-conditioned: results unpredictable');
+                break %[X R] Gram matrices already built; inputs cleared
             end
         else
             break

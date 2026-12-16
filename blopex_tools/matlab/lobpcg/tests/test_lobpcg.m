@@ -90,7 +90,8 @@ function test_lobpcg
         run_case('solves direct and inverse Sakurai ill-conditioned problems', @test_sakurai_direct_and_inverse), ...
         run_case('exits gracefully on low-rank PSD and nonsymmetric matrices', @test_low_rank_and_nonsymmetric_graceful_exit), ...
         run_case('matches exact history lengths for maxIterations caps', @test_max_iterations_history_lengths), ...
-        run_case('handles badly scaled initial vector columns', @test_badly_scaled_initial_vectors)];
+        run_case('handles badly scaled initial vector columns', @test_badly_scaled_initial_vectors), ...
+        run_case('survives ill-conditioned Gram matrix on restart', @test_ill_conditioned_gram_on_restart)];
     
     passed = sum([results.passed]);
     fprintf('\nLOBPCG test suite: %d passed, %d failed.\n', ...
@@ -946,6 +947,52 @@ function test_badly_scaled_initial_vectors
     expectedGen = sort(diag(operatorA) ./ diag(operatorB));
     assert_close(sort(valGen(:)), expectedGen(1:m), 1e-6);
     assert_close(vecGen' * operatorB * vecGen, eye(m), 1e-8);
+end
+
+function test_ill_conditioned_gram_on_restart
+    % Regression: when restart is already 1 (e.g., iteration 1) and the
+    % [X R] Gram matrix is flagged ill-conditioned, lobpcg used to rebuild
+    % gramA from cleared variables ("Reference to a cleared variable
+    % gramXAR"). Shadow cond so that every Gram matrix looks ill-conditioned.
+    condPath = tempname;
+    assert(mkdir(condPath), 'Unable to create temporary cond directory.');
+    pathBefore = path;
+    condCleanup = onCleanup(@() restore_test_environment(condPath, pathBefore));
+    write_helper(fullfile(condPath, 'cond.m'), ...
+        sprintf(['function c = cond(varargin)\n', ...
+         'c = 1e10;\n', ...
+         'end\n']));
+    addpath(condPath, '-begin');
+    rehash;
+    assert(strcmpi(which('cond'), fullfile(condPath, 'cond.m')), ...
+        'Expected the shadowing cond.m to take precedence.');
+
+    gridSize = 20;
+    n = gridSize^2;
+    m = 3;
+    oneD = spdiags(ones(gridSize, 1) * [-1, 2, -1], -1:1, gridSize, gridSize);
+    operatorA = kron(speye(gridSize), oneD) + kron(oneD, speye(gridSize));
+    initialVectors = randn(n, m);
+    quiet = C.quiet;
+    eigenvectors = [];
+    eigenvalues = [];
+    expectedWarningId = 'BLOPEX:lobpcg:IllConditioning';
+    warningState = warning;
+    [previousWarningMessage, previousWarningId] = lastwarn;
+    warningCleanup = onCleanup(@() restore_warning_state(warningState, ...
+        previousWarningMessage, previousWarningId));
+    warning('on', expectedWarningId);
+    lastwarn('', '');
+    capturedOutput = evalc(['[eigenvectors, eigenvalues] = lobpcg(', ...
+        'initialVectors, operatorA, 1e-8, 5, quiet);']);
+    [~, actualWarningId] = lastwarn;
+    assert(ischar(capturedOutput));
+    assert(strcmp(actualWarningId, expectedWarningId), ...
+        'Expected warning %s, received %s.', expectedWarningId, actualWarningId);
+    assert(isequal(size(eigenvectors), [n, m]));
+    assert(numel(eigenvalues) == m);
+    assert(all(isfinite(eigenvalues)) && all(isfinite(eigenvectors(:))));
+    clear warningCleanup condCleanup
 end
 
 function [eigenvectors, eigenvalues, failureFlag, lambdaHistory, residualHistory] = ...
