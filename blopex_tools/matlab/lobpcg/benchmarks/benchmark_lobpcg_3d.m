@@ -50,13 +50,13 @@ function benchmark = benchmark_lobpcg_3d(gridShape, blockSize, tolerance, ...
 %
 %   Windows PowerShell with MATLAB:
 %       & 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
-%         -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg' `
+%         -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
 %         -batch 'benchmark_lobpcg_3d'
 %
 %   Windows PowerShell with Octave:
 %       & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
 %         --quiet `
-%         --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg' `
+%         --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/benchmarks' `
 %         --eval 'benchmark_lobpcg_3d'
 
 if nargin < 2 || isempty(blockSize)
@@ -81,9 +81,10 @@ referenceJsonPath = normalize_json_path(referenceJsonPath);
 diffJsonPath = normalize_json_path(diffJsonPath);
 
 scriptFolder = fileparts(mfilename('fullpath'));
-matlabFolder = fileparts(scriptFolder);
+lobpcgFolder = fileparts(scriptFolder);
+matlabFolder = fileparts(lobpcgFolder);
 laplacianFolder = fullfile(matlabFolder, 'laplacian');
-foldersToCheck = {scriptFolder, laplacianFolder};
+foldersToCheck = {lobpcgFolder, laplacianFolder};
 currentPathEntries = strsplit(path, pathsep);
 addedFolders = {};
 % Track only folders added here so caller path entries remain untouched.
@@ -97,7 +98,7 @@ end
 pathCleanup = onCleanup(@() remove_added_paths(addedFolders));
 rehash;
 resolvedLobpcgPath = which('lobpcg');
-expectedLobpcgPath = fullfile(scriptFolder, 'lobpcg.m');
+expectedLobpcgPath = fullfile(lobpcgFolder, 'lobpcg.m');
 assert(strcmpi(resolvedLobpcgPath, expectedLobpcgPath), ...
     'Expected LOBPCG at %s but MATLAB resolved it to %s.', ...
     expectedLobpcgPath, resolvedLobpcgPath);
@@ -901,9 +902,13 @@ end
 
 function remove_added_paths(folders)
 for folderIndex = 1:numel(folders)
+    folder = folders{folderIndex};
+    if strcmpi(folder, pwd)
+        continue
+    end
     currentPathEntries = strsplit(path, pathsep);
-    if any(strcmp(currentPathEntries, folders{folderIndex}))
-        rmpath(folders{folderIndex});
+    if any(strcmp(currentPathEntries, folder))
+        rmpath(folder);
     end
 end
 end

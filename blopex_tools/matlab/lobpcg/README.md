@@ -4,51 +4,75 @@ Native MATLAB and GNU Octave implementation of the Locally Optimal Block Precond
 
 Tested in **MATLAB R2026b** (including Parallel Computing Toolbox `codistributed` arrays) and **GNU Octave 10.2.0**.
 
-## Files
+## Directory Structure
+
+```text
+lobpcg/
+├── lobpcg.m              Main LOBPCG solver (Rev. 4.19)
+├── lobpcg_Rev_4_13.m     Archived historical reference revision
+├── lobpcg_examples.m     Runnable examples documented in lobpcg.m
+├── README.md             This overview
+├── tests/                Unit and input-format consistency test suites
+│   ├── README.md
+│   ├── test_lobpcg.m
+│   └── test_lobpcg_input_formats.m
+└── benchmarks/           Performance, accuracy, and cross-solver benchmarks + JSON baselines/diffs
+    ├── README.md
+    ├── benchmark_lobpcg_3d.m
+    ├── benchmark_lobpcg_attainable_accuracy.m
+    ├── benchmark_lobpcg_solvers.m
+    └── benchmark_lobpcg_*_reference*.json
+```
 
 ### Solver & Examples
 - [`lobpcg.m`](lobpcg.m): Main LOBPCG solver (Rev. 4.19). Supports full/sparse matrices, function handles, character-name functions, `single`/`double` real and complex arithmetic, mixed-precision operators/preconditioners, linear constraints, and MATLAB `codistributed` inputs.
 - [`lobpcg_Rev_4_13.m`](lobpcg_Rev_4_13.m): Archived historical reference revision.
 - [`lobpcg_examples.m`](lobpcg_examples.m): Runnable walkthrough of the examples documented in `lobpcg.m` (unpreconditioned, sequential constrained blocks with convergence-flag checks, modified incomplete-Cholesky preconditioning, generalized $B=I$, diagonal/nonsymmetric/nonlinear/selective preconditioners, `codistributed`, single precision, and clustered spectra).
 
-### Unit Tests
-- [`test_lobpcg.m`](test_lobpcg.m): Core unit-test suite (**54 tests** in MATLAB and GNU Octave) covering input validation, warnings, operator/preconditioner/constraint forms (including non-invariant standard and generalized constraints), residual and history-endpoint checks, `ElasticRod` non-diagonal generalized FEM, 1-D Neumann Laplacian / Fiedler vector and largest eigenpairs via `-A`, complex Hermitian and `single` complex generalized problems, negative `single`-precision spectra, mixed `double`/`single` operators and preconditioners, `MikotaPair`, direct and inverse `Sakurai`, low-rank PSD and nonsymmetric graceful exits, exact `maxIterations` history lengths, and badly scaled initial vectors.
-- [`test_lobpcg_input_formats.m`](test_lobpcg_input_formats.m): Numerical consistency suite across input representations and precisions (**31 passed** in MATLAB including `codistributed`; **25 passed, 6 skipped** in GNU Octave for unsupported sparse `single` and `codistributed` cases), including mixed sparse/function-handle/character-name operators, mixed `double`/`single` inputs, complex $A$ with real $B$, and `single` complex inputs.
+### Unit Tests (`tests/`)
+See [`tests/README.md`](tests/README.md) for full details and command examples:
+- [`tests/test_lobpcg.m`](tests/test_lobpcg.m): Core unit-test suite (**54 tests** in MATLAB and GNU Octave).
+- [`tests/test_lobpcg_input_formats.m`](tests/test_lobpcg_input_formats.m): Numerical consistency suite across input formats, mixed precisions, and `codistributed` arrays (**31 passed** in MATLAB; **25 passed, 6 skipped** in GNU Octave).
 
-### Benchmarks
-All benchmarks use a deterministic IEEE-754 integer-exact initial-vector generator producing bit-identical starting vectors across MATLAB and GNU Octave, reject identical reference/diff JSON paths, match reference entries on full configuration metadata, and write runtime-specific JSON baselines and diffs (`*_reference_matlab.json` / `*_reference_octave.json` and `*_diff.json`):
+### Benchmarks (`benchmarks/`)
+See [`benchmarks/README.md`](benchmarks/README.md) for full details, JSON artifact conventions, and command examples:
+- [`benchmarks/benchmark_lobpcg_3d.m`](benchmarks/benchmark_lobpcg_3d.m): 3-D Dirichlet Laplacian unpreconditioned vs. modified incomplete-Cholesky (`ichol`) speedup benchmark with accuracy gating.
+- [`benchmarks/benchmark_lobpcg_attainable_accuracy.m`](benchmarks/benchmark_lobpcg_attainable_accuracy.m): Attainable accuracy near `double` and `single` precision limits (`tolerance = 0`).
+- [`benchmarks/benchmark_lobpcg_solvers.m`](benchmarks/benchmark_lobpcg_solvers.m): Accuracy-gated head-to-head comparison of `lobpcg` (sparse and matrix-free) against `eigs` and dense `eig` on `MikotaPair`, direct `Sakurai`, and inverse `Sakurai`.
 
-- [`benchmark_lobpcg_3d.m`](benchmark_lobpcg_3d.m): Compares unpreconditioned vs. modified incomplete-Cholesky (`ichol`) preconditioned LOBPCG on 3-D Dirichlet Laplacians (`[49 50 51]` and `[50 50 50]`, block sizes 4 and 19) using [`../laplacian/laplacian_nd.m`](../laplacian/laplacian_nd.m), with accuracy-gated speedup reporting (`accuracyPassed` / `speedupValid`).
-- [`benchmark_lobpcg_attainable_accuracy.m`](benchmark_lobpcg_attainable_accuracy.m): Measures attainable eigenvalue, eigenvector-subspace, residual, best-trajectory residual, and orthogonality accuracy near `double` and `single` precision limits (`tolerance = 0`).
-- [`benchmark_lobpcg_solvers.m`](benchmark_lobpcg_solvers.m): Accuracy-gated head-to-head comparison of `lobpcg` (sparse and matrix-free function handles) against built-in `eigs` and dense `eig` on SciPy's ill-conditioned `MikotaPair` (with `single`-precision tridiagonal Cholesky preconditioning), direct `Sakurai`, and Cholesky-inverse `Sakurai` benchmarks.
+## Quick Start
 
-## Running Tests and Benchmarks
+### Run All Unit Tests
 
-### MATLAB
+**MATLAB:**
 ```powershell
 & 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
-  -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg' `
+  -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\tests' `
   -batch 'test_lobpcg; test_lobpcg_input_formats'
 ```
 
-```powershell
-& 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
-  -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg' `
-  -batch 'benchmark_lobpcg_solvers'
-```
-
-### GNU Octave
+**GNU Octave:**
 ```powershell
 & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
   --quiet `
-  --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg' `
+  --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/tests' `
   --eval 'test_lobpcg; test_lobpcg_input_formats'
 ```
 
+### Run Solver Benchmark
+
+**MATLAB:**
+```powershell
+& 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
+  -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
+  -batch 'benchmark_lobpcg_solvers'
+```
+
+**GNU Octave:**
 ```powershell
 & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
   --quiet `
-  --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg' `
+  --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/benchmarks' `
   --eval 'benchmark_lobpcg_solvers'
 ```
 

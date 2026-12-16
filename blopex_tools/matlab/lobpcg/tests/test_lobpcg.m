@@ -1,7 +1,8 @@
-%TEST_LOBPCG Exercise the reachable public branches of lobpcg.m.
+%TEST_LOBPCG Exercise the reachable public branches of ../lobpcg.m.
 %
-% Run test_lobpcg() from this folder. It uses core MATLAB functionality and
-% raises an error when any test fails.
+% Run test_lobpcg() from the tests folder (or add tests/ to the path). It
+% temporarily prioritizes the parent lobpcg/ folder on the path, uses core
+% MATLAB/Octave functionality, and raises an error when any test fails.
 % Tested in MATLAB Version: 26.2.0.3386108 (R2026b) and GNU Octave 10.2.0
 function test_lobpcg
     C = struct('matrixSize', 30, 'blockSize', 2, ...
@@ -24,8 +25,16 @@ function test_lobpcg
     rngCleanup = onCleanup(@() rng(previousRngState));
     rng(42);
     originalPath = path;
+    lobpcgFolder = fileparts(fileparts(mfilename('fullpath')));
     helperPath = create_character_operator_helpers();
     helperCleanup = onCleanup(@() restore_test_environment(helperPath, originalPath));
+    addpath(lobpcgFolder, '-begin');
+    rehash;
+    expectedLobpcgPath = fullfile(lobpcgFolder, 'lobpcg.m');
+    resolvedLobpcgPath = which('lobpcg');
+    assert(strcmpi(resolvedLobpcgPath, expectedLobpcgPath), ...
+        'Expected lobpcg at %s but runtime resolved it to %s.', ...
+        expectedLobpcgPath, resolvedLobpcgPath);
     
     results = [ ...
         run_case('requires two inputs', @test_missing_inputs), ...

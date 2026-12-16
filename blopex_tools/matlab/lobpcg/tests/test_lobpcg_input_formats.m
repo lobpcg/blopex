@@ -42,7 +42,7 @@
 % sparse single matrices in GNU Octave or codistributed arrays without
 % Parallel Computing Toolbox) are reported separately as skipped.
 %
-% The function temporarily prioritizes the sibling lobpcg.m on the MATLAB
+% The function temporarily prioritizes the parent lobpcg.m on the MATLAB
 % path and reports the resolved implementation path. It removes only the
 % path entries it adds and leaves caller variables and figures untouched.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -64,15 +64,16 @@ rngCleanup = onCleanup(@() rng(previousRngState));
 rng(1729);
 
 scriptFolder = fileparts(mfilename('fullpath'));
+lobpcgFolder = fileparts(scriptFolder);
 pathEntries = strsplit(path, pathsep);
-addedScriptFolder = ~any(strcmp(pathEntries, scriptFolder));
-if addedScriptFolder
-    addpath(scriptFolder, '-begin');
+addedLobpcgFolder = ~any(strcmp(pathEntries, lobpcgFolder));
+if addedLobpcgFolder
+    addpath(lobpcgFolder, '-begin');
 end
-pathCleanup = onCleanup(@() remove_path_if_added(scriptFolder, addedScriptFolder));
+pathCleanup = onCleanup(@() remove_path_if_added(lobpcgFolder, addedLobpcgFolder));
 clear lobpcg
 rehash;
-expectedLobpcgPath = fullfile(scriptFolder, 'lobpcg.m');
+expectedLobpcgPath = fullfile(lobpcgFolder, 'lobpcg.m');
 resolvedLobpcgPath = which('lobpcg');
 assert(strcmpi(resolvedLobpcgPath, expectedLobpcgPath), ...
     'MATLAB resolved lobpcg to %s instead of %s.', ...
@@ -512,7 +513,7 @@ function remove_character_operator_helpers(helperPath)
 end
 
 function remove_path_if_added(folder, wasAdded)
-    if wasAdded
+    if wasAdded && ~strcmpi(folder, pwd)
         currentPathEntries = strsplit(path, pathsep);
         if any(strcmp(currentPathEntries, folder))
             rmpath(folder);

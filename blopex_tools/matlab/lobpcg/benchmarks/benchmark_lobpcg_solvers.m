@@ -41,13 +41,13 @@ function results = benchmark_lobpcg_solvers(mikotaSizes, sakuraiSizes, ...
 %
 %   Windows PowerShell with MATLAB:
 %       & 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
-%         -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg' `
+%         -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
 %         -batch 'benchmark_lobpcg_solvers'
 %
 %   Windows PowerShell with Octave:
 %       & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
 %         --quiet `
-%         --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg' `
+%         --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/benchmarks' `
 %         --eval 'benchmark_lobpcg_solvers'
 
 if nargin < 1 || isempty(mikotaSizes)
@@ -88,15 +88,16 @@ if isempty(diffJsonPath)
 end
 assert_distinct_json_paths(referenceJsonPath, diffJsonPath);
 
+lobpcgFolder = fileparts(scriptFolder);
 currentPathEntries = strsplit(path, pathsep);
-addedScriptFolder = ~any(strcmp(currentPathEntries, scriptFolder));
-if addedScriptFolder
-    addpath(scriptFolder, '-begin');
+addedLobpcgFolder = ~any(strcmp(currentPathEntries, lobpcgFolder));
+if addedLobpcgFolder
+    addpath(lobpcgFolder, '-begin');
 end
-pathCleanup = onCleanup(@() remove_path_if_added(scriptFolder, addedScriptFolder));
+pathCleanup = onCleanup(@() remove_path_if_added(lobpcgFolder, addedLobpcgFolder));
 rehash;
 resolvedLobpcgPath = which('lobpcg');
-expectedLobpcgPath = fullfile(scriptFolder, 'lobpcg.m');
+expectedLobpcgPath = fullfile(lobpcgFolder, 'lobpcg.m');
 assert(strcmpi(resolvedLobpcgPath, expectedLobpcgPath), ...
     'Expected LOBPCG at %s but runtime resolved it to %s.', ...
     expectedLobpcgPath, resolvedLobpcgPath);
@@ -793,7 +794,7 @@ end
 end
 
 function remove_path_if_added(folder, wasAdded)
-if wasAdded
+if wasAdded && ~strcmpi(folder, pwd)
     currentPathEntries = strsplit(path, pathsep);
     if any(strcmp(currentPathEntries, folder))
         rmpath(folder);
