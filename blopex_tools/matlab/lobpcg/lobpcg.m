@@ -194,7 +194,12 @@ function [blockVectorX,lambda,varargout] = ...
 % Rayleigh-Ritz step, as described above; earlier revisions dropped the
 % last columns, e.g., residualNormsHistory was empty for maxIterations=1.
 % The last iterate is also checked for convergence, so that failureFlag=0
-% if the last allowed iteration converges.
+% if the last allowed iteration converges. The Rayleigh-Ritz steps now
+% factor the Gram matrix with chol and sort the Ritz values, as LAPACK
+% sygv inside eigh in SciPy, instead of calling eig(gramA,gramB), which
+% silently switches to QZ if the Gram matrix is not positive definite;
+% such a step is redone without the directions P, as in SciPy, and the
+% iterations stop if that fails too.
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -651,8 +656,11 @@ gramXAX = (gramXAX + gramXAX')*0.5;
 % eig(...,'chol') uses only the diagonal and upper triangle -
 % not true in MATLAB
 % Octave v3.2.3-4, eig() does not support inputting 'chol'
+% eig with gramB = I is safe: I is positive definite, so eig cannot switch
+% to QZ, unlike in the later Rayleigh-Ritz steps, which use rayleigh_ritz
 [coordX,gramXAX]=eig(gramXAX,eye(blockSize));
-lambda=diag(gramXAX); %eig returns non-ordered eigenvalues on the diagonal
+[lambda,order]=sort(real(diag(gramXAX))); %eig may not sort the eigenvalues
+coordX=coordX(:,order);
 if issparse(blockVectorX)
     coordX=sparse(coordX);
 end
@@ -1100,6 +1108,28 @@ for iterationNumber=1:maxIterations+1
             
         end
         
+        % Why not eig(gramA,gramB) for the Rayleigh-Ritz step below: if gramB
+        % is not numerically positive definite, eig in MATLAB and Octave
+        % silently switches from Cholesky to QZ, even with the 'chol' flag,
+        % and returns unsorted, possibly spurious eigenvalues (e.g., 1e12)
+        % and eigenvectors that are not gramB-orthonormal, so X loses its
+        % B-orthonormality. chol gives the failure signal that SciPy gets
+        % from LAPACK sygv in eigh, and its factor is reused below, so gramB
+        % is factored once. As in SciPy, a failed step is redone without P;
+        % if even [X R] fails, the iterations stop below.
+        [cholGramB, cholFlagGramB] = chol(gramB);
+        if cholFlagGramB ~= 0
+            if restart
+                break
+            end
+            if verbosityLevel
+                fprintf(['Restart on step %i as the Gram matrix is not ',...
+                    'positive definite \n'],iterationNumber);
+            end
+            restart=1;
+            continue
+        end
+
         condestG = log10(cond(gramB))+1;
         if (condestG/condestGmean > 2 && condestG > 2 )|| condestG > 8
             %black magic - need to guess the restart
@@ -1120,15 +1150,20 @@ for iterationNumber=1:maxIterations+1
         
     end
     
-    % Failure of the small dense solve. MATLAB's eig gives no failure
-    % signal. SciPy catches LinAlgError: if the [X R P] solve fails it
-    % redoes the step with [X R], and if the [X R] solve fails it stops
-    % (scipy/sparse/linalg/_eigen/lobpcg/lobpcg.py on main, lines 881-913).
-    [gramA,gramB]=eig(gramA,gramB);
-    lambda=diag(gramB(1:blockSize,1:blockSize));
-    coordX=gramA(:,1:blockSize);
+    if cholFlagGramB ~= 0
+        warning('BLOPEX:lobpcg:GramNotPositiveDefinite',...
+            ['The Gram matrix of [X R] is not positive definite ',...
+            'or/and operatorB is not positive definite; iterations stop.']);
+        break
+    end
     
-    clear gramA gramB
+    % Not eig(gramA,gramB), which would factor gramB again and could switch
+    % to QZ (see the chol call above): the Ritz pairs come from the factor,
+    % as in eigh in SciPy (scipy/sparse/linalg/_eigen/lobpcg/lobpcg.py on
+    % main, lines 881-913), with ascending lambda and gramB-orthonormal coordX
+    [coordX,lambda]=rayleigh_ritz(gramA,cholGramB,blockSize);
+    
+    clear gramA gramB cholGramB
     
     if issparse(blockVectorX)
         coordX=sparse(coordX);
@@ -1257,9 +1292,20 @@ else
 end
 gramXAX = mygather(full(blockVectorX'*blockVectorAX));
 gramXAX = (gramXAX + gramXAX')*0.5;
-%Raileigh-Ritz for blockVectorX, which is already operatorB-orthonormal
-[coordX,gramXBX] = eig(gramXAX,gramXBX);
-lambda=diag(gramXBX);
+%Raileigh-Ritz for blockVectorX, which is already operatorB-orthonormal.
+%Not eig(gramXAX,gramXBX): it would silently switch to QZ if X'*B*X were
+%not positive definite (see the chol call in the loop); the step is then
+%skipped with a warning instead, and otherwise uses the Cholesky factor
+[cholGramB, cholFlagGramB] = chol(gramXBX);
+if cholFlagGramB == 0
+    [coordX,lambda]=rayleigh_ritz(gramXAX,cholGramB,blockSize);
+else
+    warning('BLOPEX:lobpcg:GramNotPositiveDefinite',...
+        ['blockVectorX''*operatorB*blockVectorX is not positive definite; ',...
+        'the final Rayleigh-Ritz step is skipped.']);
+    coordX=eye(blockSize);
+end
+clear cholGramB
 if issparse(blockVectorX)
     coordX=sparse(coordX);
 end
@@ -1332,4 +1378,19 @@ end
 varargout(1)={failureFlag};
 varargout(2)={lambdaHistory(1:blockSize,1:iterationNumber+1)};
 varargout(3)={residualNormsHistory(1:blockSize,1:iterationNumber+1)};
+end
+
+function [coord,lambda] = rayleigh_ritz(gramA,cholB,count)
+%RAYLEIGH_RITZ The count smallest eigenpairs of gramA*coord =
+%gramB*coord*diag(lambda) from the Cholesky factor cholB of gramB =
+%cholB'*cholB, computed as LAPACK sygv does: lambda is ascending and
+%coord'*gramB*coord = I. Not eig(gramA,gramB): it would factor gramB again,
+%does not promise ascending eigenvalues, and if gramB is not positive
+%definite it silently switches to QZ, even with the 'chol' flag.
+gramA = (cholB'\gramA)/cholB;
+gramA = (gramA+gramA')*0.5;
+[coord,gramA] = eig(gramA);
+[lambda,order] = sort(real(diag(gramA)));
+lambda = lambda(1:count);
+coord = cholB\coord(:,order(1:count));
 end
