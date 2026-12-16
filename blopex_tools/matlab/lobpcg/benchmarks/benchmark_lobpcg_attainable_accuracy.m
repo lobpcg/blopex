@@ -280,7 +280,10 @@ else
         lobpcg(initialVectors, operatorA, [], preconditioner, 0, maxIterations, 0);
 end
 [~, lastWarningId] = lastwarn;
-iterationCount = size(lambdaHistory, 2);
+% Iterations as counted before lobpcg's histories gained the residuals of
+% the last iterate and the postprocessing column: Rayleigh-Ritz steps + 1,
+% at most maxIterations.
+iterationCount = min(size(lambdaHistory, 2) - 1, maxIterations);
 if exist('gather', 'file') ~= 0 || exist('gather', 'builtin') ~= 0
     vectors = gather(vectors);
     values = gather(values);
@@ -301,13 +304,11 @@ projection = exactVectors' * vectors;
 operatorAVectors = operatorADouble * vectors;
 residuals = operatorAVectors - bsxfun(@times, vectors, values');
 finalMaxResidualNorm = max(sqrt(sum(abs(residuals).^2, 1)));
-if isempty(residualHistory)
-    minMaxResidualNorm = finalMaxResidualNorm;
-    bestResidualIteration = iterationCount;
-else
-    perStepMaxResiduals = [max(double(residualHistory), [], 1), finalMaxResidualNorm];
-    [minMaxResidualNorm, bestResidualIteration] = min(perStepMaxResiduals);
-end
+% The last history column is lobpcg's postprocessing residual; use the
+% double-precision one computed above in its place.
+perStepMaxResiduals = [max(double(residualHistory(:, 1:end - 1)), [], 1), ...
+    finalMaxResidualNorm];
+[minMaxResidualNorm, bestResidualIteration] = min(perStepMaxResiduals);
 residualScale = max(norm(operatorAVectors, 'fro'), eps('double'));
 metrics = struct('iterationCount', iterationCount, ...
     'failureFlag', failureFlag, ...

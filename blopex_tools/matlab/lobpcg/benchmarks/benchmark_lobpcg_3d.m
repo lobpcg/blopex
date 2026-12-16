@@ -343,7 +343,10 @@ relativeResidual = norm(residuals, 'fro') / residualScale;
 maxEigenvalueError = max(abs(eigenvalues - exactEigenvalues));
 orthogonalityError = norm(eigenvectors' * eigenvectors - ...
     eye(size(eigenvectors, 2)), 'fro');
-iterationCount = size(lambdaHistory, 2);
+% Iterations as counted before lobpcg's histories gained the residuals of
+% the last iterate and the postprocessing column: Rayleigh-Ritz steps + 1,
+% at most maxIterations.
+iterationCount = min(size(lambdaHistory, 2) - 1, maxIterations);
 
 result = struct(...
     'eigenvectors', eigenvectors, ...

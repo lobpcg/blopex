@@ -76,6 +76,7 @@ function test_lobpcg
         run_case('detects immediate convergence', @test_immediate_convergence), ...
         run_case('reports incomplete convergence', @test_incomplete_convergence), ...
         run_case('tracks initial and final history endpoints', @test_history_endpoints), ...
+        run_case('ends histories with the postprocessing step', @test_history_ends_with_postprocessing), ...
         run_case('warns for rank-deficient residuals', @test_rank_deficient_residual), ...
         run_case('uses explicit Gram matrices near convergence', @test_explicit_gram_path), ...
         run_case('returns histories and produces diagnostics', @test_histories_and_diagnostics), ...
@@ -306,8 +307,8 @@ function test_default_parameters
         lobpcg(initialVectors, operatorA);
     assertEigenpairOutput(eigenvectors, eigenvalues, false, true);
     assert(all(isfinite(eigenvalues)));
-    assert(size(lambdaHistory, 2) <= C.defaultMaxIterations);
-    assert(size(residualHistory, 2) <= C.defaultMaxIterations - 1);
+    assert(size(lambdaHistory, 2) <= C.defaultMaxIterations + 2);
+    assert(isequal(size(residualHistory), size(lambdaHistory)));
 end
 
 function test_verbosity_reporting
@@ -584,8 +585,9 @@ function test_immediate_convergence
     assert(failureFlag == 0);
     assertEigenpairOutput(eigenvectors, eigenvalues, false, true);
     assert_close(eigenvalues, C.smallestEigenvalues, C.historyTolerance);
-    assert(size(lambdaHistory, 2) == 1);
-    assert(isempty(residualHistory));
+    % Only the initial and the postprocessing Rayleigh-Ritz steps.
+    assert(isequal(size(lambdaHistory), [C.blockSize, 2]));
+    assert(isequal(size(residualHistory), [C.blockSize, 2]));
 end
 
 function test_incomplete_convergence
@@ -611,9 +613,9 @@ function test_history_endpoints
     [eigenvectors, eigenvalues, failureFlag, lambdaHistory, residualHistory] = ...
         solveStandardProblem(initialVectors, operatorA);
     assert(failureFlag == 0);
-    iterationCount = size(lambdaHistory, 2);
-    assert(iterationCount > 1);
-    assert(size(residualHistory, 2) == iterationCount - 1);
+    historyLength = size(lambdaHistory, 2);
+    assert(historyLength > 2);
+    assert(size(residualHistory, 2) == historyLength);
     assert_close(lambdaHistory(:, 1), expectedLambda0, C.historyTolerance);
     assert_close(residualHistory(:, 1), expectedResidual0, C.historyTolerance);
     assert_close(lambdaHistory(:, end), eigenvalues, C.valueComparisonTolerance);
@@ -622,6 +624,48 @@ function test_history_endpoints
         bsxfun(@times, eigenvectors, eigenvalues');
     finalResidualNorms = sqrt(sum(abs(finalResiduals).^2, 1))';
     assert(all(finalResidualNorms <= C.standardTolerance));
+end
+
+function test_history_ends_with_postprocessing
+    % As in SciPy's lobpcg, the histories have one column per Rayleigh-Ritz
+    % step: the initial one, one per iteration, and the final postprocessing,
+    % whose column holds the returned eigenvalues and their residual norms.
+    [initialVectors, operatorA] = makeProblemData();
+
+    % One iteration without convergence; the residual history was empty.
+    [vectors, values, flag, lambdaHistory, residualHistory] = lobpcg( ...
+        initialVectors, operatorA, C.strictTolerance, 1, C.quiet);
+    assert(flag == 1);
+    assert(isequal(size(lambdaHistory), [C.blockSize, 3]));
+    assert(isequal(size(residualHistory), [C.blockSize, 3]));
+    assert(isequal(lambdaHistory(:, end), values));
+    assert_close(residualHistory(:, end), ...
+        residual_norms(operatorA, [], [], vectors, values), C.historyTolerance);
+
+    % A converged run keeps the residuals of the step that converged.
+    [vectors, values, flag, lambdaHistory, residualHistory] = ...
+        solveStandardProblem(initialVectors, operatorA);
+    assert(flag == 0);
+    assert(isequal(size(residualHistory), size(lambdaHistory)));
+    assert(any(residualHistory(:, end - 2) > C.standardTolerance));
+    assert(all(min(residualHistory(:, 1:end - 1), [], 2) <= C.standardTolerance));
+    assert(isequal(lambdaHistory(:, end), values));
+    assert_close(residualHistory(:, end), ...
+        residual_norms(operatorA, [], [], vectors, values), C.historyTolerance);
+
+    % Generalized problem with constraints: projected A*x - lambda*B*x.
+    e = ones(C.matrixSize, 1);
+    operatorB = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, ...
+        C.matrixSize, C.matrixSize));
+    constraints = [e, linspace(-1, 1, C.matrixSize)'];
+    [vectors, values, flag, lambdaHistory, residualHistory] = lobpcg( ...
+        initialVectors, operatorA, operatorB, constraints, ...
+        C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 0);
+    assert(isequal(size(residualHistory), size(lambdaHistory)));
+    assert(isequal(lambdaHistory(:, end), values));
+    assert_close(residualHistory(:, end), residual_norms(operatorA, ...
+        operatorB, constraints, vectors, values), C.historyTolerance);
 end
 
 function test_rank_deficient_residual
@@ -925,8 +969,8 @@ function test_max_iterations_history_lengths
         [~, vals, flag, lambdaHistory, residualHistory] = lobpcg( ...
             initialVectors, sakuraiSparse, 1e-14, maxIter, C.quiet);
         assert(flag == 1);
-        assert(isequal(size(lambdaHistory), [m, maxIter]));
-        assert(isequal(size(residualHistory), [m, maxIter - 1]));
+        assert(isequal(size(lambdaHistory), [m, maxIter + 2]));
+        assert(isequal(size(residualHistory), [m, maxIter + 2]));
         assert(all(isfinite(vals)));
     end
 
@@ -934,8 +978,8 @@ function test_max_iterations_history_lengths
     [~, ~, defaultFlag, defaultLambdaHistory, defaultResidualHistory] = ...
         lobpcg(initialVectors, sakuraiSparse);
     assert(defaultFlag == 1);
-    assert(isequal(size(defaultLambdaHistory), [m, 20]));
-    assert(isequal(size(defaultResidualHistory), [m, 19]));
+    assert(isequal(size(defaultLambdaHistory), [m, 22]));
+    assert(isequal(size(defaultResidualHistory), [m, 22]));
 end
 
 function test_badly_scaled_initial_vectors
@@ -1251,8 +1295,9 @@ function test_non_invariant_forced_iteration_stability
     assert_close(sort(valS(:)), exactStd(1:m), 1e-12);
     assert_close(constraints' * vecS, zeros(size(constraints, 2), m), 1e-12);
     assert_close(vecS' * vecS, eye(m), 1e-12);
-    assert(max(resHistS(:, end)) <= 1e-11, ...
-        'Standard forced-iteration residual drifted to %.3e.', max(resHistS(:, end)));
+    % Column end - 1 is the last in-loop residual; end is postprocessing.
+    assert(max(resHistS(:, end - 1)) <= 1e-11, ...
+        'Standard forced-iteration residual drifted to %.3e.', max(resHistS(:, end - 1)));
     assertResidualNormsWithinTolerance(stiffnessK, [], constraints, ...
         vecS, valS, 1e-12);
 
@@ -1267,8 +1312,8 @@ function test_non_invariant_forced_iteration_stability
     assert_close(sort(valG(:)), exactGen(1:m), 1e-12);
     assert_close(constraints' * massM * vecG, zeros(size(constraints, 2), m), 1e-12);
     assert_close(vecG' * massM * vecG, eye(m), 1e-12);
-    assert(max(resHistG(:, end)) <= 1e-11, ...
-        'Generalized forced-iteration residual drifted to %.3e.', max(resHistG(:, end)));
+    assert(max(resHistG(:, end - 1)) <= 1e-11, ...
+        'Generalized forced-iteration residual drifted to %.3e.', max(resHistG(:, end - 1)));
     assertResidualNormsWithinTolerance(stiffnessK, massM, constraints, ...
         vecG, valG, 1e-12);
 end
@@ -1294,7 +1339,8 @@ function test_non_invariant_sakurai_and_history
     assert_close(vecs' * vecs, eye(m), 1e-12);
     assertResidualNormsWithinTolerance(sakuraiDense, [], constraints, ...
         vecs, vals, 1e-8);
-    assert(size(lambdaHistory, 2) >= 2 && size(residualHistory, 2) >= 1);
+    assert(size(lambdaHistory, 2) >= 2 && ...
+        isequal(size(residualHistory), size(lambdaHistory)));
     assert(max(residualHistory(:, end)) < max(residualHistory(:, 1)));
     assert_close(sort(lambdaHistory(:, end)), sort(vals(:)), 1e-7);
 end
@@ -1319,6 +1365,17 @@ end
 
 function assertResidualNormsWithinTolerance(operatorA, operatorB, ...
         constraints, eigenvectors, eigenvalues, tolerance)
+    residualNorms = residual_norms(operatorA, operatorB, constraints, ...
+        eigenvectors, eigenvalues);
+    assert(all(residualNorms <= tolerance), ...
+        'Expected residual 2-norms <= %.3e, got max %.3e.', ...
+        tolerance, max(residualNorms));
+end
+
+function residualNorms = residual_norms(operatorA, operatorB, ...
+        constraints, eigenvectors, eigenvalues)
+    % Column 2-norms of A*x - lambda*B*x, projected orthogonally onto the
+    % complement of B*constraints (or constraints if B = I), as in lobpcg.
     if isempty(operatorB)
         residuals = operatorA * eigenvectors - ...
             bsxfun(@times, eigenvectors, eigenvalues');
@@ -1339,10 +1396,7 @@ function assertResidualNormsWithinTolerance(operatorA, operatorB, ...
             residuals = residuals - orthoBasis * (orthoBasis' * residuals);
         end
     end
-    residualNorms = sqrt(sum(abs(residuals).^2, 1));
-    assert(all(residualNorms <= tolerance), ...
-        'Expected residual 2-norms <= %.3e, got max %.3e.', ...
-        tolerance, max(residualNorms));
+    residualNorms = sqrt(sum(abs(residuals).^2, 1))';
 end
 
 function assertWarningId(action, expectedWarningId)

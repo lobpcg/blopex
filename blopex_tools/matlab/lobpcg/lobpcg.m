@@ -39,8 +39,14 @@ function [blockVectorX,lambda,varargout] = ...
 %
 % residualTolerance and maxIterations control tolerance and max number of
 % steps, and verbosityLevel = 0, 1, or 2 controls the amount of printed
-% info. lambdaHistory is a matrix with all iterative lambdas, and
-% residualNormsHistory are matrices of the history of 2-norms of residuals
+% info. lambdaHistory and residualNormsHistory have one column per
+% Rayleigh-Ritz step (the initial one, one per iteration, and the final
+% postprocessing), holding the Ritz values and the 2-norms of the
+% residuals of the Ritz vectors, so lambdaHistory(:,end) = lambda and
+% residualNormsHistory(:,end) are the residual norms of the returned
+% blockVectorX; there are at most maxIterations+2 columns. SciPy's lobpcg
+% returns histories of the same form, but ending with its best iterate
+% rather than the last one.
 %
 % Required input:
 %  * blockVectorX (class numeric) - initial approximation to eigenvectors,
@@ -60,18 +66,24 @@ function [blockVectorX,lambda,varargout] = ...
 %   constraints, where sizeY < n. blockVectorY must be full rank.
 %   The iterations will be performed in the (operatorB-)
 %   orthogonal complement of the column-space of blockVectorY.
+%   The residuals are projected orthogonally onto the orthogonal
+%   complement of the column-space of operatorB*blockVectorY, so that they
+%   vanish at the constrained eigenpairs; residualTolerance and
+%   residualNormsHistory refer to these projected residuals.
 %
 % Optional scalar input parameters:
-%   residualTolerance (class numeric) - tolerance, by default,
-%   residualTolerance=n*sqrt(eps) maxIterations - max number of iterations,
-%   by default, maxIterations = min(n,20) verbosityLevel - either 0 (no
-%   info), 1, or 2 (with pictures); by default, verbosityLevel = 0.
+%   * residualTolerance (class numeric) - tolerance, by default,
+%     residualTolerance = n*sqrt(eps(class(blockVectorX))).
+%   * maxIterations - max number of iterations, by default,
+%     maxIterations = min(n,20).
+%   * verbosityLevel - either 0 (no info), 1, or 2 (with pictures);
+%     by default, verbosityLevel = 0.
 %
 % Required output: blockVectorX and lambda (both class numeric) are
 % computed blockSize eigenpairs, where blockSize=size(blockVectorX,2)
 % for the initial guess blockVectorX if it is full rank.
 %
-% Optional output: failureFlag (class integer), lambdaHistory (class numeric)
+% Optional output: failureFlag (0 or 1), lambdaHistory (class numeric)
 % and residualNormsHistory (class numeric) are described above.
 %
 % Functions operatorA(blockVectorX), operatorB(blockVectorX) and
@@ -82,8 +94,9 @@ function [blockVectorX,lambda,varargout] = ...
 % one of operatorT.
 %
 % Main memory requirements: 6 (9 if isempty(operatorB)=0) matrices of the
-% same size as blockVectorX, 2 matrices of the same size as blockVectorY
-% (if present), and two square matrices of the size 3*blockSize.
+% same size as blockVectorX, up to 5 matrices of the same size as
+% blockVectorY (if present), and two square matrices of the size
+% 3*blockSize.
 %
 % In all examples below, we use the Laplacian operator in a 20x20 square
 % with the mesh size 1 which can be generated in MATLAB by running
@@ -110,7 +123,7 @@ function [blockVectorX,lambda,varargout] = ...
 % end
 %
 % attempts to compute the same 8 eigenpairs by calling the code 4 times
-% with blockSize=2 using orthogonalization to the previously founded
+% with blockSize=2 using orthogonalization to the previously found
 % eigenvectors.
 %
 % The following Example:
@@ -118,7 +131,7 @@ function [blockVectorX,lambda,varargout] = ...
 % L=ichol(A,struct('michol','on')); precfun = @(x)L'\(L\x);
 % [blockVectorX,lambda,failureFlag]=lobpcg(randn(n,8),A,[],@(x)precfun(x),1e-5,60,2);
 %
-% computes the same eigenpairs in less then 25 steps, so that failureFlag=0
+% computes the same eigenpairs in less than 25 steps, so that failureFlag=0
 % using the preconditioner function "precfun", defined inline. If "precfun"
 % is defined as a MATLAB function in a file, the function handle
 % @(x)precfun(x) can be equivalently replaced by the function name 'precfun'
@@ -155,19 +168,33 @@ function [blockVectorX,lambda,varargout] = ...
 % title('Selective preconditioning (diamond)'); axis tight;
 %
 % Revision 4.16 adds support for distributed or codistributed arrays
-% available in MATLAB BigData toolbox, e.g.,
+% available in MATLAB Parallel Computing Toolbox, e.g.,
 %
 % A = codistributed(diag(1:100)); B = codistributed(diag(101:200));
-% [blockVectorX,lambda]=lobpcg(randn(100,2),A,1e-5,5,2)
+% [blockVectorX,lambda]=lobpcg(randn(100,2),A,B,1e-5,5,2)
 %
 % Revision 4.17 adds support for single precision, e.g.,
 % A = diag(1:100); B = single(diag(101:200));
-% [blockVectorX,lambda]=lobpcg(randn(100,2),A,1e-5,15,2);
+% [blockVectorX,lambda]=lobpcg(randn(100,2),A,B,1e-5,15,2);
 % A = diag(1:100); B = diag(101:200);
-% [blockVectorX,lambda]=lobpcg(randn(100,2,'single'),A,1e-5,15,2);
+% [blockVectorX,lambda]=lobpcg(randn(100,2,'single'),A,B,1e-5,15,2);
 %
 % Revision 4.18 removes the check for the size of operatorA apparently
 % not working for function handles
+%
+% Revision 4.19 fixes a crash after an ill-conditioned Gram matrix on
+% restart and bugs in the support for distributed and codistributed
+% arrays, in the switch to explicit Gram matrices, and in the parsing of
+% extra function inputs; the default tolerance now depends on the class
+% of blockVectorX. Constraints now work also when blockVectorY does not
+% span an invariant subspace (of eigenvectors): the residuals are
+% projected as described above, the preconditioner is projected
+% symmetrically, and the iterates are re-projected against drift.
+% lambdaHistory and residualNormsHistory now have one column per
+% Rayleigh-Ritz step, as described above; earlier revisions dropped the
+% last columns, e.g., residualNormsHistory was empty for maxIterations=1.
+% The last iterate is also checked for convergence, so that failureFlag=0
+% if the last allowed iteration converges.
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -207,8 +234,8 @@ function [blockVectorX,lambda,varargout] = ...
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %   License:  MIT / Apache-2.0
 %   Copyright (c) 2000-2026 A.V. Knyazev, Andrew.Knyazev@ucdenver.edu
-%   $Revision: 4.19 $  $Date: 3-October-2026
-%   This bug-fixing revision is tested in GNU Octave Version: 11.3.0 and
+%   $Revision: 4.19 $  $Date: 16-December-2026
+%   This bug-fixing revision is tested in GNU Octave Version: 10.2.0 and
 %   MATLAB with Parallel Computing Toolbox 26.2 (R2026b), but is
 %   expected to work on any post 2008 MATLAB and Octave.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -573,8 +600,8 @@ if n-sizeY < 5*blockSize
         'Try using eig() or eigs() instead.');
 end
 % Preallocation
-residualNormsHistory=zeros(blockSize,maxIterations);
-lambdaHistory=zeros(blockSize,maxIterations+1);
+residualNormsHistory=zeros(blockSize,maxIterations+2);
+lambdaHistory=zeros(blockSize,maxIterations+2);
 condestGhistory=zeros(1,maxIterations+1);
 blockVectorAR=zeros(n,blockSize, 'like', blockVectorX);
 blockVectorP=zeros(n,blockSize, 'like', blockVectorX);
@@ -641,7 +668,9 @@ activeMask = true(blockSize,1);
 %
 % restart=1;%steepest descent
 %The main part of the method is the loop of the CG method: begin
-for iterationNumber=1:maxIterations
+%The extra pass maxIterations+1 only computes the residuals of the last
+%iterate, for the convergence check and the histories, and then stops.
+for iterationNumber=1:maxIterations+1
     
     %     %Computing the active residuals
     %     if isempty(operatorB)
@@ -744,6 +773,9 @@ for iterationNumber=1:maxIterations
     if  currentBlockSize == 0
         failureFlag=0; %all eigenpairs converged
         break
+    end
+    if iterationNumber > maxIterations
+        break %maxIterations steps are done; the last iterate is checked
     end
     
     %Applying the (constraint-projected) preconditioner operatorT to active residuals
@@ -1270,7 +1302,9 @@ if hasConstraints
     clear projCoeffR projPass
 end
 residualNorms=mygather(full(sqrt(sum(conj(blockVectorR).*blockVectorR)')));
-residualNormsHistory(1:blockSize,iterationNumber) = ...
+%The histories end with the final postprocessing step, as in SciPy
+lambdaHistory(1:blockSize,iterationNumber+1) = mygather(lambda);
+residualNormsHistory(1:blockSize,iterationNumber+1) = ...
     mygather(residualNorms);
 if verbosityLevel
     fprintf('Final Eigenvalues lambda %17.16e \n',mygather(lambda));
@@ -1279,7 +1313,7 @@ end
 if verbosityLevel == 2
     whos
     figure(491)
-    semilogy((abs(residualNormsHistory(1:blockSize,1:iterationNumber-1)))');
+    semilogy((abs(residualNormsHistory(1:blockSize,1:iterationNumber+1)))');
     title('Residuals for Different Eigenpairs','fontsize',16);
     ylabel('Eucledian norm of residuals','fontsize',16);
     xlabel('Iteration number','fontsize',16);
@@ -1298,6 +1332,6 @@ if verbosityLevel == 2
     drawnow;
 end
 varargout(1)={failureFlag};
-varargout(2)={lambdaHistory(1:blockSize,1:iterationNumber)};
-varargout(3)={residualNormsHistory(1:blockSize,1:iterationNumber-1)};
+varargout(2)={lambdaHistory(1:blockSize,1:iterationNumber+1)};
+varargout(3)={residualNormsHistory(1:blockSize,1:iterationNumber+1)};
 end

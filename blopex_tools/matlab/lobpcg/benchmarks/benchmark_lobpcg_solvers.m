@@ -313,7 +313,8 @@ solveTimer = tic;
 solverSeconds = toc(solveTimer);
 
 outcome = struct('eigenvalues', values, 'setupSeconds', setupSeconds, ...
-    'solverSeconds', solverSeconds, 'iterationCount', size(lambdaHistory, 2), ...
+    'solverSeconds', solverSeconds, ...
+    'iterationCount', lobpcg_iteration_count(lambdaHistory, maxIter), ...
     'failureFlag', failureFlag);
 end
 
@@ -333,7 +334,8 @@ solveTimer = tic;
     operatorA, tol, maxIter, 0);
 solverSeconds = toc(solveTimer);
 outcome = struct('eigenvalues', values, 'setupSeconds', 0, ...
-    'solverSeconds', solverSeconds, 'iterationCount', size(lambdaHistory, 2), ...
+    'solverSeconds', solverSeconds, ...
+    'iterationCount', lobpcg_iteration_count(lambdaHistory, maxIter), ...
     'failureFlag', failureFlag);
 end
 
@@ -360,7 +362,15 @@ solverSeconds = toc(solveTimer);
 
 outcome = struct('eigenvalues', 1 ./ (-real(negInvValues(:))), ...
     'setupSeconds', setupSeconds, 'solverSeconds', solverSeconds, ...
-    'iterationCount', size(lambdaHistory, 2), 'failureFlag', failureFlag);
+    'iterationCount', lobpcg_iteration_count(lambdaHistory, maxIter), ...
+    'failureFlag', failureFlag);
+end
+
+function count = lobpcg_iteration_count(lambdaHistory, maxIterations)
+% Iterations as counted before lobpcg's histories gained the residuals of
+% the last iterate and the postprocessing column: Rayleigh-Ritz steps + 1,
+% at most maxIterations.
+count = min(size(lambdaHistory, 2) - 1, maxIterations);
 end
 
 function outcome = solve_sakurai_inverse_eigs(Ssparse, n, m, tol, maxIter, v0)
