@@ -85,7 +85,7 @@ function test_lobpcg
         run_case('solves ElasticRod generalized FEM problem', @test_elastic_rod), ...
         run_case('computes Fiedler vector and largest eigenpairs via negation', @test_fiedler_and_largest_via_negation), ...
         run_case('solves generalized complex Hermitian and single-complex problems', @test_hermitian_generalized_and_mixed), ...
-        run_case('meets tight single-precision tolerance on negative spectrum', @test_tolerance_single_negative), ...
+        run_case('nears a tight single-precision tolerance on negative spectrum', @test_tolerance_single_negative), ...
         run_case('supports mixed double/single operators and preconditioners', @test_mixed_precision_single_operator_and_preconditioner), ...
         run_case('solves MikotaPair with matrix-free operators and single-precision preconditioner', @test_mikota_pair), ...
         run_case('solves direct and inverse Sakurai ill-conditioned problems', @test_sakurai_direct_and_inverse), ...
@@ -99,7 +99,17 @@ function test_lobpcg
         run_case('solves single and mixed-precision problems with non-invariant constraints', @test_non_invariant_single_and_mixed_precision), ...
         run_case('handles badly scaled and rank-deficient non-invariant constraints', @test_non_invariant_scaling_and_rank_errors), ...
         run_case('stays stable under forced iterations with non-invariant constraints', @test_non_invariant_forced_iteration_stability), ...
-        run_case('solves ill-conditioned Sakurai problem with non-invariant constraints', @test_non_invariant_sakurai_and_history)];
+        run_case('solves ill-conditioned Sakurai problem with non-invariant constraints', @test_non_invariant_sakurai_and_history), ...
+        run_case('runs only the initial and final steps for maxIterations = 0', @test_max_iterations_zero), ...
+        run_case('rejects invalid maxIterations and residualTolerance', @test_invalid_scalar_inputs), ...
+        run_case('accepts string function names and integer initial vectors', @test_string_and_integer_inputs), ...
+        run_case('does not warn about sparsity without constraints', @test_no_sparsity_warning_without_constraints), ...
+        run_case('handles a preconditioner that projects out the constraints', @test_preconditioner_projecting_constraints), ...
+        run_case('skips the final step if X''*B*X is not positive definite', @test_final_gram_not_positive_definite), ...
+        run_case('restarts or stops if the Gram matrix is not positive definite', @test_gram_not_positive_definite_restart_and_stop), ...
+        run_case('stops or skips the final step if the Gram matrices are not finite', @test_non_finite_gram_matrices), ...
+        run_case('sets failureFlag from the final residual norms', @test_failure_flag_matches_final_residuals), ...
+        run_case('converges with nearly dependent constraints', @test_ill_conditioned_constraints)];
     
     passed = sum([results.passed]);
     fprintf('\nLOBPCG test suite: %d passed, %d failed.\n', ...
@@ -128,6 +138,37 @@ function helperPath = create_character_operator_helpers
     write_helper(fullfile(helperPath, 'lobpcg_test_preconditioner.m'), ...
         sprintf(['function output = lobpcg_test_preconditioner(input)\n', ...
          'output = diag(1:size(input, 1)) \\ input;\n', ...
+         'end\n']));
+    write_helper(fullfile(helperPath, 'lobpcg_test_flaky_b.m'), ...
+        sprintf(['function output = lobpcg_test_flaky_b(input)\n', ...
+         '%% 2*I, but -2*I on the second call; lobpcg_test_flaky_b(''reset'') restarts\n', ...
+         'persistent calls\n', ...
+         'if ischar(input)\n', ...
+         '    calls = 0;\n', ...
+         '    output = [];\n', ...
+         '    return\n', ...
+         'end\n', ...
+         'calls = calls + 1;\n', ...
+         'output = 2 * input;\n', ...
+         'if calls == 2\n', ...
+         '    output = -output;\n', ...
+         'end\n', ...
+         'end\n']));
+    write_helper(fullfile(helperPath, 'lobpcg_test_nan_a.m'), ...
+        sprintf(['function output = lobpcg_test_nan_a(input, failAt)\n', ...
+         '%% diag(1:n), but NaN on call failAt; lobpcg_test_nan_a(''reset'', failAt) restarts\n', ...
+         'persistent calls failing\n', ...
+         'if ischar(input)\n', ...
+         '    calls = 0;\n', ...
+         '    failing = failAt;\n', ...
+         '    output = [];\n', ...
+         '    return\n', ...
+         'end\n', ...
+         'calls = calls + 1;\n', ...
+         'output = diag(1:size(input, 1)) * input;\n', ...
+         'if calls == failing\n', ...
+         '    output(:) = NaN;\n', ...
+         'end\n', ...
          'end\n']));
     addpath(helperPath);
 end
@@ -604,7 +645,7 @@ function test_history_endpoints
     orthonormalX0 = initialVectors / gramXBX;
     gramXAX = (orthonormalX0' * operatorA * orthonormalX0);
     gramXAX = 0.5 * (gramXAX + gramXAX');
-    [coordX0, diagLambda0] = eig(gramXAX, eye(C.blockSize));
+    [coordX0, diagLambda0] = eig(gramXAX);
     expectedLambda0 = diag(diagLambda0);
     ritzX0 = orthonormalX0 * coordX0;
     initialResiduals = operatorA * ritzX0 - bsxfun(@times, ritzX0, expectedLambda0');
@@ -835,13 +876,22 @@ function test_hermitian_generalized_and_mixed
 end
 
 function test_tolerance_single_negative
+    % As test_tolerance_float32 in SciPy, which ignores its warnings: for
+    % diag(-(1:50)) in single precision, tol = 1.25e-5 is about the floor of
+    % the residual norms, eps(single(1))*norm(A, 'fro') = 2.5e-5, so
+    % failureFlag is 1 for about 40% of the initial vectors, but the final
+    % residual norms stay close to the tolerance.
     n = 50;
     m = 3;
     operatorA = single(diag(-(1:n)));
     initialVectors = single(randn(n, m));
-    [eigenvectors, eigenvalues, failureFlag] = lobpcg(initialVectors, operatorA, ...
-        single(1.25e-5), 80, C.quiet);
-    assert(failureFlag == 0);
+    tolerance = single(1.25e-5);
+    [eigenvectors, eigenvalues, failureFlag, ~, residualHistory] = lobpcg( ...
+        initialVectors, operatorA, tolerance, 80, C.quiet);
+    assert(failureFlag == any(residualHistory(:, end) > tolerance));
+    assert(all(residualHistory(:, end) <= 4 * tolerance), ...
+        'Final residual norms %s exceed 4*tolerance.', ...
+        mat2str(double(residualHistory(:, end)'), 3));
     assert(isa(eigenvectors, 'single') && isa(eigenvalues, 'single'));
     expected = sort(-(n - m + 1:n)');
     actual = sort(real(double(eigenvalues(:))));
@@ -1343,6 +1393,302 @@ function test_non_invariant_sakurai_and_history
         isequal(size(residualHistory), size(lambdaHistory)));
     assert(max(residualHistory(:, end)) < max(residualHistory(:, 1)));
     assert_close(sort(lambdaHistory(:, end)), sort(vals(:)), 1e-7);
+end
+
+function test_max_iterations_zero
+    % maxIterations = 0 runs only the initial and the final Rayleigh-Ritz steps.
+    [initialVectors, operatorA] = makeProblemData();
+    [vectors, values, flag, lambdaHistory, residualHistory] = lobpcg( ...
+        initialVectors, operatorA, C.standardTolerance, 0, C.quiet);
+    assert(flag == 1);
+    assert(isequal(size(lambdaHistory), [C.blockSize, 2]));
+    assert(isequal(size(residualHistory), [C.blockSize, 2]));
+    assert(isequal(lambdaHistory(:, end), values));
+    assert_close(residualHistory(:, end), ...
+        residual_norms(operatorA, [], [], vectors, values), C.historyTolerance);
+end
+
+function test_invalid_scalar_inputs
+    [initialVectors, operatorA] = makeProblemData();
+    tolerance = C.standardTolerance;
+    maxIterations = C.standardMaxIterations;
+    quiet = C.quiet;
+    badIterations = {-1, Inf, 2.5, NaN};
+    for caseIndex = 1:numel(badIterations)
+        badValue = badIterations{caseIndex};
+        expect_error(@() lobpcg(initialVectors, operatorA, tolerance, ...
+            badValue, quiet), 'BLOPEX:lobpcg:InvalidMaxIterations');
+    end
+    badTolerances = {-1, NaN};
+    for caseIndex = 1:numel(badTolerances)
+        badValue = badTolerances{caseIndex};
+        expect_error(@() lobpcg(initialVectors, operatorA, badValue, ...
+            maxIterations, quiet), 'BLOPEX:lobpcg:InvalidResidualTolerance');
+    end
+end
+
+function test_string_and_integer_inputs
+    [initialVectors, operatorA] = makeProblemData();
+    % Function names as string scalars (double quotes give char in Octave).
+    [~, values, flag] = lobpcg(initialVectors, "lobpcg_test_operator", ...
+        "lobpcg_test_b_operator", C.standardTolerance, ...
+        C.standardMaxIterations, C.quiet);
+    assert(flag == 0);
+    assert_close(values, C.smallestGeneralizedEigenvalues, C.valueComparisonTolerance);
+    % Integer initial vectors are converted to double, with a warning.
+    integerVectors = int32(round(10 * initialVectors));
+    tolerance = C.standardTolerance;
+    quiet = C.quiet;
+    assertWarningId(@() lobpcg(integerVectors, operatorA, tolerance, 0, quiet), ...
+        'BLOPEX:lobpcg:FirstInputNotFloat');
+    warningState = warning('off', 'BLOPEX:lobpcg:FirstInputNotFloat');
+    warningCleanup = onCleanup(@() warning(warningState));
+    [vectors, values, flag] = lobpcg(integerVectors, operatorA, ...
+        C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 0 && isa(vectors, 'double'));
+    assert_close(values, C.smallestEigenvalues, C.valueComparisonTolerance);
+    clear warningCleanup
+end
+
+function test_no_sparsity_warning_without_constraints
+    [initialVectors, operatorA] = makeProblemData();
+    warningState = warning('on', 'BLOPEX:lobpcg:SparsityInconsistent');
+    warningCleanup = onCleanup(@() warning(warningState));
+    if exist('OCTAVE_VERSION', 'builtin') ~= 0
+        mean(1);
+    end
+    tolerance = C.standardTolerance;
+    maxIterations = C.standardMaxIterations;
+    lastwarn('', '');
+    captureSolverOutput(@() lobpcg(sparse(initialVectors), operatorA, ...
+        tolerance, maxIterations, 1));
+    [~, warningId] = lastwarn;
+    assert(~strcmp(warningId, 'BLOPEX:lobpcg:SparsityInconsistent'), ...
+        'SparsityInconsistent was issued although no constraints were given.');
+    clear warningCleanup
+end
+
+function test_preconditioner_projecting_constraints
+    % A preconditioner that zeroes the constrained coordinates is exactly
+    % singular on the constraints: lobpcg warns and projects its output
+    % orthogonally instead of dividing by the zero matrix gramYT.
+    n = 60;
+    m = 3;
+    e = ones(n, 1);
+    operatorA = full(spdiags([-e, 2 * e, -e], -1:1, n, n));
+    constraints = eye(n, 3);
+    keep = [zeros(3, 1); ones(n - 3, 1)];
+    projectedPreconditioner = @(x) mask_rows(keep, operatorA \ mask_rows(keep, x));
+    nullBasis = null(constraints');
+    exactValues = sort(real(eig(nullBasis' * operatorA * nullBasis)));
+    initialVectors = randn(n, m);
+    tolerance = C.standardTolerance;
+    quiet = C.quiet;
+    assertWarningId(@() lobpcg(initialVectors, operatorA, [], ...
+        projectedPreconditioner, constraints, tolerance, 0, quiet), ...
+        'BLOPEX:lobpcg:PreconditionerSingularOnConstraints');
+    warningState = warning('off', 'BLOPEX:lobpcg:PreconditionerSingularOnConstraints');
+    warningCleanup = onCleanup(@() warning(warningState));
+    [vectors, values, flag] = lobpcg(initialVectors, operatorA, [], ...
+        projectedPreconditioner, constraints, C.standardTolerance, 80, C.quiet);
+    assert(flag == 0);
+    assert_close(sort(values(:)), exactValues(1:m), 1e-8);
+    assertResidualNormsWithinTolerance(operatorA, [], constraints, ...
+        vectors, values, C.standardTolerance);
+    clear warningCleanup
+end
+
+function output = mask_rows(keep, input)
+    output = bsxfun(@times, keep, input);
+end
+
+function test_final_gram_not_positive_definite
+    % lobpcg_test_flaky_b is 2*I but -2*I on its second call, which with
+    % maxIterations = 0 is the final Rayleigh-Ritz step: X'*B*X is then not
+    % positive definite, so that step is skipped and failureFlag = 1.
+    [initialVectors, operatorA] = makeProblemData();
+    tolerance = C.standardTolerance;
+    quiet = C.quiet;
+    lobpcg_test_flaky_b('reset');
+    assertWarningId(@() lobpcg(initialVectors, operatorA, 'lobpcg_test_flaky_b', ...
+        tolerance, 0, quiet), 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    warningState = warning('off', 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    warningCleanup = onCleanup(@() warning(warningState));
+    lobpcg_test_flaky_b('reset');
+    [vectors, values, flag, lambdaHistory] = lobpcg(initialVectors, operatorA, ...
+        'lobpcg_test_flaky_b', C.standardTolerance, 0, C.quiet);
+    assert(flag == 1);
+    assert(all(isfinite(values)) && all(isfinite(vectors(:))));
+    assert(isequal(lambdaHistory(:, end), lambdaHistory(:, 1)));
+    clear warningCleanup
+end
+
+function test_gram_not_positive_definite_restart_and_stop
+    % Fault injection: lobpcg_fault, a copy of lobpcg.m, calls a private chol
+    % that reports failure on the calls chosen by lobpcg_fault_counter. For
+    % diag(1:30) and two vectors, call 6 factors the [X R P] Gram matrix of
+    % step 2, and call 7 the [X R] Gram matrix that replaces it.
+    faultFolder = tempname;
+    assert(mkdir(faultFolder) && mkdir(fullfile(faultFolder, 'private')), ...
+        'Unable to create the fault-injection folder.');
+    source = fileread(fullfile(lobpcgFolder, 'lobpcg.m'));
+    source = regexprep(source, 'lobpcg\(blockVectorX,operatorA,varargin\)', ...
+        'lobpcg_fault(blockVectorX,operatorA,varargin)', 'once');
+    write_helper(fullfile(faultFolder, 'lobpcg_fault.m'), source);
+    write_helper(fullfile(faultFolder, 'lobpcg_fault_counter.m'), sprintf([ ...
+        'function fail = lobpcg_fault_counter(command, failAt)\n', ...
+        '%% ''reset'' selects the chol calls to fail; ''next'' counts a call\n', ...
+        'persistent calls failing\n', ...
+        'if strcmp(command, ''reset'')\n', ...
+        '    calls = 0;\n', ...
+        '    failing = failAt;\n', ...
+        '    fail = false;\n', ...
+        'else\n', ...
+        '    calls = calls + 1;\n', ...
+        '    fail = any(calls == failing);\n', ...
+        'end\n', ...
+        'end\n']));
+    write_helper(fullfile(faultFolder, 'private', 'chol.m'), sprintf([ ...
+        'function [R, p] = chol(A, varargin)\n', ...
+        '[R, p] = builtin(''chol'', A, varargin{:});\n', ...
+        'if lobpcg_fault_counter(''next'')\n', ...
+        '    p = 1;\n', ...
+        'end\n', ...
+        'end\n']));
+    warningState = warning;
+    if exist('OCTAVE_VERSION', 'builtin') ~= 0
+        warning('off', 'Octave:shadowed-function');
+    else
+        warning('off', 'MATLAB:dispatcher:nameConflict');
+    end
+    addpath(faultFolder);
+    folderCleanup = onCleanup(@() remove_fault_folder(faultFolder, warningState));
+    rehash;
+    [initialVectors, operatorA] = makeProblemData();
+    tolerance = C.standardTolerance;
+    maxIterations = C.standardMaxIterations;
+    quiet = C.quiet;
+    % The [X R P] Gram matrix fails: the step is redone without P.
+    lobpcg_fault_counter('reset', 6);
+    output = captureSolverOutput(@() lobpcg_fault(initialVectors, operatorA, ...
+        tolerance, maxIterations, 1));
+    assert(has_substring(output, 'Gram matrix is not finite or not positive definite'));
+    lobpcg_fault_counter('reset', 6);
+    [~, values, flag] = lobpcg_fault(initialVectors, operatorA, ...
+        C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 0);
+    assert_close(values, C.smallestEigenvalues, C.valueComparisonTolerance);
+    % The [X R] Gram matrix fails too: the iterations stop after one step.
+    lobpcg_fault_counter('reset', [6, 7]);
+    assertWarningId(@() lobpcg_fault(initialVectors, operatorA, ...
+        tolerance, maxIterations, quiet), 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    warning('off', 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    lobpcg_fault_counter('reset', [6, 7]);
+    [~, ~, flag, lambdaHistory] = lobpcg_fault(initialVectors, operatorA, ...
+        C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 1);
+    assert(size(lambdaHistory, 2) == 3);
+    clear folderCleanup
+end
+
+function test_non_finite_gram_matrices
+    % lobpcg_test_nan_a is diag(1:n) but returns NaN on a chosen call. Call 3
+    % is A*R of step 2: the [X R P] and then the [X R] Gram matrices are not
+    % finite, so the iterations stop after one step, as when they are not
+    % positive definite, rather than eig failing on NaN.
+    [initialVectors, ~] = makeProblemData();
+    tolerance = C.standardTolerance;
+    maxIterations = C.standardMaxIterations;
+    quiet = C.quiet;
+    lobpcg_test_nan_a('reset', 3);
+    assertWarningId(@() lobpcg(initialVectors, 'lobpcg_test_nan_a', ...
+        tolerance, maxIterations, quiet), 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    % Call 2 is A*X of the final step for maxIterations = 0, which is skipped.
+    lobpcg_test_nan_a('reset', 2);
+    assertWarningId(@() lobpcg(initialVectors, 'lobpcg_test_nan_a', ...
+        tolerance, 0, quiet), 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    warningState = warning('off', 'BLOPEX:lobpcg:GramNotPositiveDefinite');
+    warningCleanup = onCleanup(@() warning(warningState));
+    lobpcg_test_nan_a('reset', 3);
+    [vectors, values, flag, lambdaHistory] = lobpcg(initialVectors, ...
+        'lobpcg_test_nan_a', C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 1);
+    assert(size(lambdaHistory, 2) == 3);
+    assert(all(isfinite(values)) && all(isfinite(vectors(:))));
+    lobpcg_test_nan_a('reset', 2);
+    [~, ~, flag, lambdaHistory, residualHistory] = lobpcg(initialVectors, ...
+        'lobpcg_test_nan_a', C.standardTolerance, 0, C.quiet);
+    assert(flag == 1);
+    assert(isequal(lambdaHistory(:, end), lambdaHistory(:, 1)));
+    assert(all(isnan(residualHistory(:, end))));
+    clear warningCleanup
+end
+
+function test_failure_flag_matches_final_residuals
+    % As SciPy warns, failureFlag tells if any residual norm of the returned
+    % eigenpairs, the last column of residualNormsHistory, exceeds the
+    % tolerance, whether or not the iterations converged.
+    [initialVectors, operatorA] = makeProblemData();
+    e = ones(C.matrixSize, 1);
+    operatorB = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, ...
+        C.matrixSize, C.matrixSize));
+    constraints = [e, linspace(-1, 1, C.matrixSize)'];
+    preconditioner = @(x) operatorA \ x;
+    cases = {{C.standardTolerance, C.standardMaxIterations}, ...
+        {C.strictTolerance, C.shortMaxIterations}, ...
+        {C.standardTolerance, 3}, ...
+        {operatorB, constraints, C.standardTolerance, C.standardMaxIterations}, ...
+        {operatorB, constraints, C.standardTolerance, 2}, ...
+        {[], preconditioner, C.standardTolerance, 4}};
+    flags = zeros(1, numel(cases));
+    for caseIndex = 1:numel(cases)
+        caseInputs = cases{caseIndex};
+        [~, ~, flags(caseIndex), ~, residualHistory] = lobpcg(initialVectors, ...
+            operatorA, caseInputs{:}, C.quiet);
+        assert(flags(caseIndex) == any(residualHistory(:, end) > caseInputs{end - 1}), ...
+            'failureFlag disagrees with the final residual norms in case %d.', caseIndex);
+    end
+    assert(any(flags == 0) && any(flags == 1));
+end
+
+function test_ill_conditioned_constraints
+    % Nearly dependent constraints, with condition number about 3e6 after
+    % scaling: one Cholesky QR left Q_C far from orthonormal, and the
+    % iterations stagnated at wrong eigenvalues; the second pass fixes it.
+    [initialVectors, operatorA] = makeProblemData();
+    n = C.matrixSize;
+    e = ones(n, 1);
+    operatorB = full(spdiags([e / 6, 4 * e / 6, e / 6], -1:1, n, n));
+    constraints = [e, e + 1e-6 * linspace(-1, 1, n)'];
+    % The exact span of the constraints: the difference of their columns is
+    % computed exactly, while their rounding moves the span by eps/1e-6
+    exactY = [e, constraints(:, 2) - e];
+    nullBasis = null(exactY');
+    expected = sort(eig(nullBasis' * operatorA * nullBasis));
+    [vectors, values, flag] = lobpcg(initialVectors, operatorA, constraints, ...
+        C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 0);
+    assert_close(sort(values), expected(1:C.blockSize), 1e-8);
+    assert(norm(orth(exactY)' * vectors) <= 1e-9);
+    % With operatorB, the B-orthogonal projections solve with Y'*B*Y, whose
+    % condition number is about 1e13, so the residual norms level off near
+    % 1e-8, and the tolerance is 1e-7.
+    nullBasis = null((operatorB * exactY)');
+    expected = sort(real(eig(nullBasis' * operatorA * nullBasis, ...
+        nullBasis' * operatorB * nullBasis)));
+    [vectors, values, flag] = lobpcg(initialVectors, operatorA, operatorB, ...
+        constraints, 10 * C.standardTolerance, C.standardMaxIterations, C.quiet);
+    assert(flag == 0);
+    assert_close(sort(values), expected(1:C.blockSize), 1e-8);
+    assert(norm(exactY' * operatorB * vectors) <= 1e-12 * norm(exactY));
+end
+
+function remove_fault_folder(faultFolder, warningState)
+    rmpath(faultFolder);
+    warning(warningState);
+    if exist(faultFolder, 'dir')
+        rmdir(faultFolder, 's');
+    end
 end
 
 function [eigenvectors, eigenvalues, failureFlag, lambdaHistory, residualHistory] = ...

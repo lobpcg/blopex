@@ -32,10 +32,12 @@ function results = benchmark_lobpcg_solvers(mikotaSizes, sakuraiSizes, ...
 %   Octave alike. The Python executable is BLOPEX_PYTHON if that environment
 %   variable is set, else python on the system path; if it cannot run SciPy,
 %   these rows are skipped. SciPy runs maxiter + 1 Rayleigh-Ritz steps, so it
-%   gets maxiter = maxIterations - 1. Its iteration count comes from its
-%   history as for LOBPCG, its failureFlag is 1 if its final residual norms
-%   exceed the tolerance (SciPy only warns), and its times are measured in
-%   Python, without the start-up and the data transfer.
+%   gets maxiter = maxIterations - 1. Its iteration count, the Rayleigh-Ritz
+%   steps of its loop, comes from its history as for LOBPCG, up to its best
+%   iterate, with which that history ends; its failureFlag is 1 if its
+%   final residual norms exceed the tolerance, as LOBPCG's (SciPy only
+%   warns), and its times are measured in Python, without the start-up
+%   and the data transfer.
 %
 %   ACCURACY GATING
 %   Every run verifies max(abs(exact - computed) ./ exact) <= accuracyTolerance
@@ -350,7 +352,7 @@ solverSeconds = toc(solveTimer);
 
 outcome = struct('eigenvalues', values, 'setupSeconds', setupSeconds, ...
     'solverSeconds', solverSeconds, ...
-    'iterationCount', lobpcg_iteration_count(lambdaHistory, maxIter), ...
+    'iterationCount', lobpcg_iteration_count(lambdaHistory), ...
     'failureFlag', failureFlag);
 end
 
@@ -371,7 +373,7 @@ solveTimer = tic;
 solverSeconds = toc(solveTimer);
 outcome = struct('eigenvalues', values, 'setupSeconds', 0, ...
     'solverSeconds', solverSeconds, ...
-    'iterationCount', lobpcg_iteration_count(lambdaHistory, maxIter), ...
+    'iterationCount', lobpcg_iteration_count(lambdaHistory), ...
     'failureFlag', failureFlag);
 end
 
@@ -398,15 +400,15 @@ solverSeconds = toc(solveTimer);
 
 outcome = struct('eigenvalues', 1 ./ (-real(negInvValues(:))), ...
     'setupSeconds', setupSeconds, 'solverSeconds', solverSeconds, ...
-    'iterationCount', lobpcg_iteration_count(lambdaHistory, maxIter), ...
+    'iterationCount', lobpcg_iteration_count(lambdaHistory), ...
     'failureFlag', failureFlag);
 end
 
-function count = lobpcg_iteration_count(lambdaHistory, maxIterations)
-% Iterations as counted before lobpcg's histories gained the residuals of
-% the last iterate and the postprocessing column: Rayleigh-Ritz steps + 1,
-% at most maxIterations.
-count = min(size(lambdaHistory, 2) - 1, maxIterations);
+function count = lobpcg_iteration_count(lambdaHistory)
+% Iterations: the Rayleigh-Ritz steps of the loop, between the initial and
+% the postprocessing columns of the history; SciPy's history ends with its
+% best iterate, so for SciPy, the steps up to that iterate.
+count = size(lambdaHistory, 2) - 2;
 end
 
 function available = scipy_lobpcg_available()
@@ -446,7 +448,7 @@ result = load(outputFile);
 outcome = struct('eigenvalues', double(result.eigenvalues(:)), ...
     'setupSeconds', double(result.setupSeconds), ...
     'solverSeconds', double(result.solverSeconds), ...
-    'iterationCount', lobpcg_iteration_count(result.lambdaHistory.', maxIter), ...
+    'iterationCount', lobpcg_iteration_count(result.lambdaHistory.'), ...
     'failureFlag', double(any(result.residualNormsHistory(end, :) > tol)));
 clear fileCleanup
 end

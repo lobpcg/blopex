@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "benchmarkName": "LOBPCG attainable-accuracy comparison",
-  "generatedAt": "20261216T175554",
+  "generatedAt": "20261216T200859",
   "runtime": "MATLAB",
   "matlabVersion": "26.2.0.3386108 (R2026b)",
   "residualTolerance": 0,
@@ -27,7 +27,7 @@
       "relativeResidual": 8.9009519480814108E-13,
       "finalMaxResidualNorm": 2.1218702682020405E-14,
       "minMaxResidualNorm": 1.5749881107358898E-17,
-      "bestResidualIteration": 993,
+      "bestResidualIteration": 992,
       "orthogonalityError": 1.0386997680654957E-15
     },
     {
@@ -51,7 +51,7 @@
       "relativeResidual": 5.1054884207082338E-13,
       "finalMaxResidualNorm": 1.3135598186784953E-14,
       "minMaxResidualNorm": 1.6563611651415173E-17,
-      "bestResidualIteration": 348,
+      "bestResidualIteration": 347,
       "orthogonalityError": 1.2149644113826771E-15
     },
     {
@@ -69,14 +69,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 8.9143702575872341E-9,
-      "maxRelativeEigenvalueError": 7.8273286791427968E-7,
-      "eigenvectorSubspaceError": 2.5952881756699806E-6,
-      "relativeResidual": 0.000494045470919847,
-      "finalMaxResidualNorm": 1.3331794301980402E-5,
-      "minMaxResidualNorm": 5.8464642016531343E-9,
-      "bestResidualIteration": 452,
-      "orthogonalityError": 7.7122760891651454E-7
+      "maxAbsoluteEigenvalueError": 4.2420527125719421E-9,
+      "maxRelativeEigenvalueError": 1.8642767334480878E-7,
+      "eigenvectorSubspaceError": 2.2551206371821667E-6,
+      "relativeResidual": 0.00042317128266918051,
+      "finalMaxResidualNorm": 1.2058350839569843E-5,
+      "minMaxResidualNorm": 6.6083303273956062E-9,
+      "bestResidualIteration": 346,
+      "orthogonalityError": 9.418753446427401E-7
     },
     {
       "precision": "single",
@@ -93,14 +93,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 4.2420527125719421E-9,
-      "maxRelativeEigenvalueError": 2.1030459973331174E-7,
-      "eigenvectorSubspaceError": 1.2518863144895926E-6,
-      "relativeResidual": 0.00024888020748815626,
-      "finalMaxResidualNorm": 6.1182859600065173E-6,
-      "minMaxResidualNorm": 7.5962711676424988E-9,
-      "bestResidualIteration": 350,
-      "orthogonalityError": 2.5786824518020192E-7
+      "maxAbsoluteEigenvalueError": 8.7964633320447572E-9,
+      "maxRelativeEigenvalueError": 7.009574010312842E-7,
+      "eigenvectorSubspaceError": 1.209708595650945E-6,
+      "relativeResidual": 0.00024387493719825139,
+      "finalMaxResidualNorm": 5.8186887827941663E-6,
+      "minMaxResidualNorm": 6.3825300600228729E-9,
+      "bestResidualIteration": 111,
+      "orthogonalityError": 6.8740257771261465E-7
     },
     {
       "precision": "double",
@@ -117,14 +117,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 3.4694469519536142E-17,
-      "maxRelativeEigenvalueError": 8.9677477546297389E-16,
-      "eigenvectorSubspaceError": 9.5284079793358132E-13,
-      "relativeResidual": 3.2007373663869686E-12,
-      "finalMaxResidualNorm": 4.6781213407938352E-13,
-      "minMaxResidualNorm": 2.8516336831203448E-14,
-      "bestResidualIteration": 995,
-      "orthogonalityError": 4.5477099532144322E-15
+      "maxAbsoluteEigenvalueError": 9.71445146547012E-17,
+      "maxRelativeEigenvalueError": 1.5252767218922941E-15,
+      "eigenvectorSubspaceError": 1.2836168534307022E-12,
+      "relativeResidual": 3.2071812086058812E-12,
+      "finalMaxResidualNorm": 4.6958678352449736E-13,
+      "minMaxResidualNorm": 6.6138390181724821E-14,
+      "bestResidualIteration": 1000,
+      "orthogonalityError": 5.3641383654598057E-15
     },
     {
       "precision": "double",
@@ -147,7 +147,7 @@
       "relativeResidual": 3.8528561569098877E-13,
       "finalMaxResidualNorm": 2.1254396151754098E-14,
       "minMaxResidualNorm": 9.4325696630171552E-17,
-      "bestResidualIteration": 380,
+      "bestResidualIteration": 379,
       "orthogonalityError": 4.0941000954479184E-15
     },
     {
@@ -165,14 +165,14 @@
       "failureFlag": 1,
       "lastWarningId": "BLOPEX:lobpcg:DirectionNotFullRank",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 2.3688968270318966E-7,
-      "maxRelativeEigenvalueError": 3.6780314363898968E-6,
-      "eigenvectorSubspaceError": 0.0040986622733889637,
-      "relativeResidual": 0.001020041609072908,
-      "finalMaxResidualNorm": 0.00013020917102562471,
-      "minMaxResidualNorm": 1.7717246009851806E-5,
-      "bestResidualIteration": 949,
-      "orthogonalityError": 1.9716474849501073E-6
+      "maxAbsoluteEigenvalueError": 4.3174587183170132E-8,
+      "maxRelativeEigenvalueError": 6.7034362620098136E-7,
+      "eigenvectorSubspaceError": 0.0012088840988876799,
+      "relativeResidual": 0.00032337535098354365,
+      "finalMaxResidualNorm": 1.9567856209009533E-5,
+      "minMaxResidualNorm": 7.2153543442254886E-6,
+      "bestResidualIteration": 997,
+      "orthogonalityError": 2.077121104825951E-6
     },
     {
       "precision": "single",
@@ -189,14 +189,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 3.3028228298148665E-8,
-      "maxRelativeEigenvalueError": 1.3098132425147679E-6,
-      "eigenvectorSubspaceError": 1.7774745783238881E-6,
-      "relativeResidual": 0.00021295292180676317,
-      "finalMaxResidualNorm": 1.1621752192496211E-5,
-      "minMaxResidualNorm": 8.8814530840863881E-8,
-      "bestResidualIteration": 289,
-      "orthogonalityError": 2.6507284103381582E-6
+      "maxAbsoluteEigenvalueError": 2.1476385211882665E-8,
+      "maxRelativeEigenvalueError": 1.1798783372776104E-6,
+      "eigenvectorSubspaceError": 1.7435170465906271E-6,
+      "relativeResidual": 0.00018979873273473552,
+      "finalMaxResidualNorm": 1.0103666424561419E-5,
+      "minMaxResidualNorm": 9.2753694502789585E-8,
+      "bestResidualIteration": 171,
+      "orthogonalityError": 2.204545488116819E-6
     },
     {
       "precision": "double",
@@ -219,7 +219,7 @@
       "relativeResidual": 8.7722071436617316E-13,
       "finalMaxResidualNorm": 2.2745069972022204E-14,
       "minMaxResidualNorm": 1.2220762028047637E-17,
-      "bestResidualIteration": 656,
+      "bestResidualIteration": 655,
       "orthogonalityError": 6.7830200954130167E-16
     },
     {
@@ -243,7 +243,7 @@
       "relativeResidual": 4.7480173802419446E-13,
       "finalMaxResidualNorm": 1.1033939564578764E-14,
       "minMaxResidualNorm": 1.4086582389829886E-17,
-      "bestResidualIteration": 165,
+      "bestResidualIteration": 164,
       "orthogonalityError": 7.7372093077488585E-16
     },
     {
@@ -261,14 +261,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 1.0630720467114108E-8,
-      "maxRelativeEigenvalueError": 4.6737345934867379E-7,
-      "eigenvectorSubspaceError": 2.4456427285882317E-6,
-      "relativeResidual": 0.00047171425011956203,
-      "finalMaxResidualNorm": 1.2992014111351634E-5,
-      "minMaxResidualNorm": 7.1745565044523119E-9,
-      "bestResidualIteration": 436,
-      "orthogonalityError": 8.7273135825178537E-7
+      "maxAbsoluteEigenvalueError": 1.2493365616345065E-8,
+      "maxRelativeEigenvalueError": 6.0818260720788408E-7,
+      "eigenvectorSubspaceError": 2.1553518321971257E-6,
+      "relativeResidual": 0.000429482865318821,
+      "finalMaxResidualNorm": 1.1629371322337549E-5,
+      "minMaxResidualNorm": 4.7462305197143451E-9,
+      "bestResidualIteration": 329,
+      "orthogonalityError": 9.656069728097328E-7
     },
     {
       "precision": "single",
@@ -285,14 +285,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 6.9054301686521935E-9,
-      "maxRelativeEigenvalueError": 3.0359323210478592E-7,
-      "eigenvectorSubspaceError": 1.1360861055400372E-6,
-      "relativeResidual": 0.00024791521230254645,
-      "finalMaxResidualNorm": 5.6420422517830045E-6,
-      "minMaxResidualNorm": 7.6679773641785687E-9,
-      "bestResidualIteration": 400,
-      "orthogonalityError": 5.1562946902032937E-7
+      "maxAbsoluteEigenvalueError": 1.2493365616345065E-8,
+      "maxRelativeEigenvalueError": 6.9002094795475238E-7,
+      "eigenvectorSubspaceError": 1.258258272741789E-6,
+      "relativeResidual": 0.00025470059620693529,
+      "finalMaxResidualNorm": 6.15485785063051E-6,
+      "minMaxResidualNorm": 7.9985946754845827E-9,
+      "bestResidualIteration": 124,
+      "orthogonalityError": 8.8653930368921732E-7
     },
     {
       "precision": "double",
@@ -309,14 +309,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 5.5511151231257827E-17,
-      "maxRelativeEigenvalueError": 1.6767936725459085E-15,
-      "eigenvectorSubspaceError": 1.1217628035805019E-13,
-      "relativeResidual": 6.3704239907186079E-13,
-      "finalMaxResidualNorm": 3.4393308581391986E-14,
-      "minMaxResidualNorm": 4.910606285441472E-15,
-      "bestResidualIteration": 897,
-      "orthogonalityError": 2.8511944300193114E-15
+      "maxAbsoluteEigenvalueError": 8.3266726846886741E-17,
+      "maxRelativeEigenvalueError": 1.5708888116154301E-15,
+      "eigenvectorSubspaceError": 2.2236827534784985E-13,
+      "relativeResidual": 6.3576442565460687E-13,
+      "finalMaxResidualNorm": 3.4244635847093563E-14,
+      "minMaxResidualNorm": 3.7209555318603072E-15,
+      "bestResidualIteration": 947,
+      "orthogonalityError": 3.03178629545747E-15
     },
     {
       "precision": "double",
@@ -339,7 +339,7 @@
       "relativeResidual": 4.62363558668137E-13,
       "finalMaxResidualNorm": 3.6452019080699058E-14,
       "minMaxResidualNorm": 9.5658598168381955E-17,
-      "bestResidualIteration": 400,
+      "bestResidualIteration": 399,
       "orthogonalityError": 3.1890178247652988E-15
     },
     {
@@ -357,14 +357,14 @@
       "failureFlag": 1,
       "lastWarningId": "BLOPEX:lobpcg:DirectionNotFullRank",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 3.3590447541531621E-8,
-      "maxRelativeEigenvalueError": 8.6490752623574521E-7,
-      "eigenvectorSubspaceError": 4.5256644919160905E-6,
-      "relativeResidual": 0.0003698059733012629,
-      "finalMaxResidualNorm": 2.2485357765850229E-5,
-      "minMaxResidualNorm": 1.3023135352341342E-6,
-      "bestResidualIteration": 427,
-      "orthogonalityError": 1.8878997762169628E-6
+      "maxAbsoluteEigenvalueError": 1.8689286347683964E-8,
+      "maxRelativeEigenvalueError": 9.3553597019535726E-7,
+      "eigenvectorSubspaceError": 1.2282586658326822E-5,
+      "relativeResidual": 0.00035435996597546406,
+      "finalMaxResidualNorm": 2.1220445158484443E-5,
+      "minMaxResidualNorm": 2.0202655832690652E-6,
+      "bestResidualIteration": 536,
+      "orthogonalityError": 1.411114949697293E-6
     },
     {
       "precision": "single",
@@ -381,14 +381,14 @@
       "failureFlag": 1,
       "lastWarningId": "",
       "residualTolerance": 0,
-      "maxAbsoluteEigenvalueError": 2.0118629165399859E-8,
-      "maxRelativeEigenvalueError": 5.8979361389546594E-7,
-      "eigenvectorSubspaceError": 2.0444962119266176E-6,
-      "relativeResidual": 0.0002500263326567346,
-      "finalMaxResidualNorm": 2.171722859303956E-5,
-      "minMaxResidualNorm": 1.1651400200207718E-7,
-      "bestResidualIteration": 372,
-      "orthogonalityError": 1.8499407848204213E-6
+      "maxAbsoluteEigenvalueError": 3.2517750575555837E-8,
+      "maxRelativeEigenvalueError": 6.3115368659256171E-7,
+      "eigenvectorSubspaceError": 1.6861952522492905E-6,
+      "relativeResidual": 0.00020008426428748564,
+      "finalMaxResidualNorm": 1.0254111789254805E-5,
+      "minMaxResidualNorm": 1.0925016624696582E-7,
+      "bestResidualIteration": 392,
+      "orthogonalityError": 2.03285580020977E-6
     }
   ]
 }

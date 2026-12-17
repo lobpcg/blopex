@@ -434,10 +434,9 @@ clear warningCleanup
 computedValues = real(double(eigenvalues(:)));
 [computedValues, order] = sort(computedValues);
 eigenvectors = double(eigenvectors(:, order));
-% Iterations as counted before lobpcg's histories gained the residuals of
-% the last iterate and the postprocessing column: Rayleigh-Ritz steps + 1,
-% at most maxIterations.
-iterationCount = min(size(lambdaHistory, 2) - 1, maxIterations);
+% Iterations: the Rayleigh-Ritz steps of the loop, between the initial and
+% the postprocessing columns of the history, at most maxIterations.
+iterationCount = size(lambdaHistory, 2) - 2;
 
 % Evaluate projected residual, normalized constraint violation, and B-orthonormality.
 ax = evalA * eigenvectors;

@@ -32,7 +32,7 @@ lobpcg/
 
 ### Unit Tests (`tests/`)
 See [`tests/README.md`](tests/README.md) for full details and command examples:
-- [`tests/test_lobpcg.m`](tests/test_lobpcg.m): Core unit-test suite (**62 tests** in MATLAB and GNU Octave).
+- [`tests/test_lobpcg.m`](tests/test_lobpcg.m): Core unit-test suite (**73 tests** in MATLAB and GNU Octave).
 - [`tests/test_lobpcg_input_formats.m`](tests/test_lobpcg_input_formats.m): Numerical consistency suite across input formats, mixed precisions, non-invariant generalized constraints, and `codistributed` arrays (**36 passed** in MATLAB; **30 passed, 6 skipped** in GNU Octave).
 
 ### Benchmarks (`benchmarks/`)
@@ -55,8 +55,8 @@ Previously, [`lobpcg.m`](lobpcg.m) split linear constraint handling between a ha
 Both legacy constants and branches have been removed and replaced by a single unified constrained formulation (`hasConstraints = ~isempty(blockVectorY)`):
 
 1. **Constraint Basis Validation & Preprocessing:**
-   - Column-normalizes `blockVectorY` (rejecting zero or non-finite columns with `BLOPEX:lobpcg:ConstraintsNotFullRank`), verifies $G_{YB} = Y^* B Y$ via Cholesky when $B \neq I$, and builds a Euclidean-orthonormal basis $Q_C$ ($Q_C^* Q_C = I_s$) for $\operatorname{span}(C)$ via column-scaled Cholesky (raising `BLOPEX:lobpcg:ConstraintsNotFullRank` if rank-deficient).
-   - Keeps only $Q_C$, plus $Y$ when $B \neq I$, as constraint bases. Since $B Y = Q_C R_C D_C$, with the Cholesky factor $R_C$ and the column norms $D_C$ from building $Q_C$, $P_B$ applies $B Y$ through $Q_C$ and this $s \times s$ factor, so $B Y$ is not stored, and neither is $Y$ when $B = I$. This takes up to 4 arrays of the size of $Y$ instead of 5.
+   - Column-normalizes `blockVectorY` (rejecting zero or non-finite columns with `BLOPEX:lobpcg:ConstraintsNotFullRank`), verifies $G_{YB} = Y^* B Y$ via Cholesky when $B \neq I$, and builds a Euclidean-orthonormal basis $Q_C$ ($Q_C^* Q_C = I_s$) for $\operatorname{span}(C)$ via column-scaled Cholesky QR applied twice (CholeskyQR2), which keeps $Q_C$ orthonormal to working precision also for ill-conditioned constraints, where a single pass left the projections inaccurate and the iterations stagnated (raising `BLOPEX:lobpcg:ConstraintsNotFullRank` if rank-deficient).
+   - Keeps only $Q_C$, plus $Y$ when $B \neq I$, as constraint bases. Since $B Y = Q_C R_C D_C$, with the product $R_C$ of the two Cholesky factors and the column norms $D_C$ from building $Q_C$, $P_B$ applies $B Y$ through $Q_C$ and this $s \times s$ factor, so $B Y$ is not stored, and neither is $Y$ when $B = I$. This takes up to 4 arrays of the size of $Y$ instead of 5.
    - Precomputes $A Q_C$ (standard) or $A Y$ (generalized) once using a single $s$-column operator evaluation.
    - When `operatorT` is supplied, precomputes $T Q_C$ (widened to `double` when $Q_C$ is `double` and `operatorT` returns `single`, preserving full `double` projection accuracy in mixed-precision solves) and $G_T = Q_C^* T Q_C$ (symmetrized when Hermitian within $10^{-6}$ relative Frobenius tolerance).
    - Projects initial `blockVectorX` $B$-orthogonally onto $\mathcal{S}$ via two-pass DGKS $P_B$ and detects post-projection rank collapse (both column-norm collapse and scale-invariant Cholesky pivot collapse), raising `BLOPEX:lobpcg:ConstraintsTooTight` (standard) or `BLOPEX:lobpcg:InitialNotFullRank` (generalized).
@@ -74,6 +74,7 @@ Both legacy constants and branches have been removed and replaced by a single un
 
      applying $P_T^*$ before `operatorT` and two-pass DGKS $P_T$ after `operatorT`.
    - Because $P_T^* P_C = P_T^*$ identically, applying $P_C$ first eliminates the $O(1)$ Lagrange-multiplier component without catastrophic cancellation, while $P_T T P_T^*$ maps into $\mathcal{S} = C^\perp$, remains Hermitian positive definite on $\mathcal{S}$ for any HPD $T$, and reduces directly to $P_C$ in the unpreconditioned ($T = I$) case.
+   - If $G_T$ is singular or not finite, as for a preconditioner that already projects out the constraints ($T Q_C = 0$), `lobpcg.m` warns (`BLOPEX:lobpcg:PreconditionerSingularOnConstraints`) and applies $P_C T P_C$ instead.
 
 4. **Zero-Matvec Basis Drift Stabilization & Postprocessing:**
    - Because $A x_* - \lambda_* B x_* = B Y \mu \neq 0$ for non-invariant constraints, even an $O(\varepsilon)$ leak $\delta = Q_C^* v$ in $[X, R, P]$ produces an $O(\delta)$ first-order Rayleigh-Ritz gradient toward the forbidden subspace $\operatorname{span}(Y)$ that can amplify exponentially across re-orthonormalization steps during prolonged iterations (e.g., `tolerance = 0`).

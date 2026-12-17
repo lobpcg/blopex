@@ -8,10 +8,10 @@ Each benchmark automatically prioritizes the parent [`lobpcg/`](../README.md) di
 
 - [`benchmark_lobpcg_3d.m`](benchmark_lobpcg_3d.m):
   - Compares unpreconditioned vs. modified incomplete-Cholesky (`ichol(..., struct('michol', 'on'))`) preconditioned LOBPCG on 3-D Dirichlet Laplacians (`[49 50 51]` and `[50 50 50]`, block sizes `4` and `19`, tolerance `1e-8`) generated once per grid via [`laplacian_nd.m`](../../laplacian/laplacian_nd.m).
-  - Reports timing, iteration counts, eigenvalue/subspace/residual/orthogonality accuracy, and accuracy-gated speedups (`accuracyPassed`, `speedupValid`, `iterationReductionFactor`, `solverSpeedup`, `totalSpeedup`).
+  - Reports timing, iteration counts (Rayleigh-Ritz steps of the loop), eigenvalue/subspace/residual/orthogonality accuracy, and accuracy-gated speedups (`accuracyPassed`, `speedupValid`, `iterationReductionFactor`, `solverSpeedup`, `totalSpeedup`).
 - [`benchmark_lobpcg_attainable_accuracy.m`](benchmark_lobpcg_attainable_accuracy.m):
   - Runs 16 cases across `[49 50 51]` and `[50 50 50]`, block sizes `4` and `19`, `double` and `single` precision, and unpreconditioned vs. `ichol`-preconditioned modes with `tolerance = 0`.
-  - Records final eigenvalue, subspace, residual, and orthogonality errors alongside pre-stagnation best-trajectory residual norms (`minMaxResidualNorm`, `bestResidualIteration`) and $\log_{10}$ (`dex`) deltas against the saved baseline.
+  - Records final eigenvalue, subspace, residual, and orthogonality errors alongside pre-stagnation best-trajectory residual norms (`minMaxResidualNorm`, and `bestResidualIteration` as a number of Rayleigh-Ritz steps) and $\log_{10}$ (`dex`) deltas against the saved baseline.
 - [`benchmark_lobpcg_constraints.m`](benchmark_lobpcg_constraints.m):
   - Benchmarks `lobpcg` under non-invariant linear constraints $Y^* B x = 0$ across four problem families (18 cases total):
     1. `laplacian_2d_constrained` (grid `[30 32]`, $n = 960$, $m \in \{4, 10\}$, $s = 4$): 2-D Dirichlet Laplacian with polynomial constraints `[1, x, y, x*y]`, unpreconditioned vs. MIC(0) preconditioned against exact dense `eig(Q'*A*Q)`.
@@ -25,7 +25,7 @@ Each benchmark automatically prioritizes the parent [`lobpcg/`](../README.md) di
     2. `Sakurai` direct ($n = 50$, $m = 3$): 5-diagonal SPD operator with $O(n^4)$ condition number.
     3. `Sakurai` inverse ($n \in \{500, 1000\}$, $m = 3$): exact sparse Cholesky inverse iteration comparing `lobpcg` on $-S^{-1}$, `eigs` (`'la'`) on $S^{-1}$, and dense `eig` on $S$.
   - The `scipy_lobpcg` rows run `scipy.sparse.linalg.lobpcg` through [`scipy_lobpcg_runner.py`](scipy_lobpcg_runner.py) in a Python subprocess, with each problem set up as in SciPy's own benchmark. This needs no Python interface, so it works in MATLAB and GNU Octave alike. The Python executable is `BLOPEX_PYTHON` if that environment variable is set, otherwise `python` on the system path; if it cannot run SciPy, these rows are skipped.
-  - SciPy runs `maxiter + 1` Rayleigh-Ritz steps, so it gets `maxiter = maxIterations - 1`, and its iteration count is read from its history the same way as for `lobpcg`. Its `failureFlag` is 1 if its final residual norms exceed the tolerance, and its times are measured in Python, without the start-up and the data transfer.
+  - SciPy runs `maxiter + 1` Rayleigh-Ritz steps, so it gets `maxiter = maxIterations - 1`, and its iteration count, the Rayleigh-Ritz steps of its loop, is read from its history the same way as for `lobpcg`, up to its best iterate, with which that history ends. Its `failureFlag` is 1 if its final residual norms exceed the tolerance, and its times are measured in Python, without the start-up and the data transfer.
 
 ## Reproducibility and JSON Artifacts
 
