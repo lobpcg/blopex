@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "benchmarkName": "LOBPCG attainable-accuracy comparison",
-  "generatedAt": "20261216T202648",
+  "generatedAt": "20261216T215348",
   "runtime": "Octave",
   "matlabVersion": "10.2.0",
   "residualTolerance": 0,

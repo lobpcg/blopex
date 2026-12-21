@@ -19,9 +19,21 @@ OUTPUT.mat receives the eigenvalues of the original problem, both histories
 (one row per Rayleigh-Ritz step, as returned by lobpcg), the setup and solver
 times measured here, and the SciPy version.
 """
+import os
 import sys
 import time
 import warnings
+
+# One OpenBLAS thread, set before NumPy and SciPy load their OpenBLAS copies.
+# On a 16-CPU Windows machine, the threaded OpenBLAS 0.3.27 bundled with
+# NumPy 2.0.0, and the copy bundled with SciPy 1.13.1, returned wrong
+# products of a tall block and a small square matrix, such as X @ inv(R) in
+# lobpcg, with relative errors near 1, when other processes kept the CPUs
+# busy, and lobpcg then broke down at random. With one thread, no product was
+# ever wrong, nor with the threaded OpenBLAS of NumPy 2.1.3, 2.2.6 or 2.4.6
+# or of SciPy 1.17.1. The default benchmark problems (n <= 2048, m <= 10) are
+# too small for OpenBLAS to thread anyway; larger ones are not.
+os.environ['OPENBLAS_NUM_THREADS'] = '1'
 
 import numpy as np
 import scipy
@@ -77,8 +89,11 @@ def run(input_path, output_path):
 
     savemat(output_path, {
         'eigenvalues': np.sort(values).reshape(-1, 1),
-        'lambdaHistory': np.array(lambda_history),
-        'residualNormsHistory': np.array(residual_history),
+        # steps-by-m also for m = 1, where SciPy's entries are scalars
+        'lambdaHistory': np.asarray(lambda_history).reshape(
+            len(lambda_history), -1),
+        'residualNormsHistory': np.asarray(residual_history).reshape(
+            len(residual_history), -1),
         'setupSeconds': setup_seconds,
         'solverSeconds': solver_seconds,
         'scipyVersion': scipy.__version__,

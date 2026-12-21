@@ -1,0 +1,5 @@
+# Local paper manuscripts and standalone ulobpcg repository
+# (tracked separately at https://github.com/ulobpcg/ulobpcg)
+paper/
+paper_constraints/
+ulobpcg/

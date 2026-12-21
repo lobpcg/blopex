@@ -33,7 +33,7 @@ How to use it
 Alternative MATLAB Implementation of LOBPCG in BLOPEX
 -----------------------------------------------------
 
-- A native MATLAB/Octave implementation (with runnable examples, unit tests, and MATLAB/Octave benchmarks) is available at [`blopex_tools/matlab/lobpcg`](blopex_tools/matlab/lobpcg/README.md); see also [Matlab Central][matlabcentral1].
+- A native MATLAB/Octave implementation (with runnable examples, unit tests, MATLAB/Octave benchmarks, and the SIAM SISC style manuscripts *"Toward Efficient and Stable LOBPCG"* in `paper/` and *"Non-Invariant Linear Constraints in LOBPCG"* in `paper_constraints/`) is available at [`blopex_tools/matlab/lobpcg`](blopex_tools/matlab/lobpcg/README.md); see also [Matlab Central][matlabcentral1].
 
 Alternative Implementaions of LOBPCG outside of BLOPEX
 ------------------------------------------------------

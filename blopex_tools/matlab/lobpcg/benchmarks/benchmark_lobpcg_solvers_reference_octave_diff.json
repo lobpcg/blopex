@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "20261216T203229",
-  "referenceGeneratedAt": "20261216T203229",
+  "generatedAt": "20261218T144514",
+  "referenceGeneratedAt": "20261218T144514",
   "runtime": "Octave",
   "matlabVersion": "10.2.0",
   "comparisons": [
@@ -15,8 +15,8 @@
       "maxIterations": 40,
       "accuracyTolerance": 4.6566128730773929e-9,
       "referenceFound": true,
-      "totalSecondsDelta": 0,
-      "totalSecondsRatio": 1,
+      "totalSecondsDelta": -3.4694469519536142e-18,
+      "totalSecondsRatio": 0.9999999999999999,
       "iterationCountDelta": 0,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -31,8 +31,8 @@
       "maxIterations": 40,
       "accuracyTolerance": 4.6566128730773929e-9,
       "referenceFound": true,
-      "totalSecondsDelta": -3.4694469519536142e-18,
-      "totalSecondsRatio": 0.9999999999999999,
+      "totalSecondsDelta": 0,
+      "totalSecondsRatio": 1,
       "iterationCountDelta": 0,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -50,7 +50,7 @@
       "totalSecondsDelta": 0,
       "totalSecondsRatio": 1,
       "iterationCountDelta": 0,
-      "maxRelativeEigenvalueErrorDelta": -4.0389678347315804e-28,
+      "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
     },
     {
@@ -159,8 +159,8 @@
       "maxIterations": 0,
       "accuracyTolerance": 3.725290298461914e-8,
       "referenceFound": true,
-      "totalSecondsDelta": -3.4694469519536142e-18,
-      "totalSecondsRatio": 0.9999999999999998,
+      "totalSecondsDelta": 0,
+      "totalSecondsRatio": 1,
       "iterationCountDelta": null,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -223,8 +223,8 @@
       "maxIterations": 50,
       "accuracyTolerance": 2.980232238769531e-7,
       "referenceFound": true,
-      "totalSecondsDelta": 0,
-      "totalSecondsRatio": 1,
+      "totalSecondsDelta": -2.1684043449710089e-19,
+      "totalSecondsRatio": 0.9999999999999999,
       "iterationCountDelta": null,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -351,8 +351,8 @@
       "maxIterations": 40,
       "accuracyTolerance": 0.000019073486328125,
       "referenceFound": true,
-      "totalSecondsDelta": -1.7347234759768071e-18,
-      "totalSecondsRatio": 0.9999999999999999,
+      "totalSecondsDelta": 0,
+      "totalSecondsRatio": 1,
       "iterationCountDelta": 0,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -367,8 +367,8 @@
       "maxIterations": 50,
       "accuracyTolerance": 0.000019073486328125,
       "referenceFound": true,
-      "totalSecondsDelta": -1.7347234759768071e-18,
-      "totalSecondsRatio": 0.9999999999999999,
+      "totalSecondsDelta": 0,
+      "totalSecondsRatio": 1,
       "iterationCountDelta": null,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -415,8 +415,8 @@
       "maxIterations": 5000,
       "accuracyTolerance": 2.7755575615628915e-9,
       "referenceFound": true,
-      "totalSecondsDelta": -1.3877787807814457e-17,
-      "totalSecondsRatio": 0.9999999999999999,
+      "totalSecondsDelta": 0,
+      "totalSecondsRatio": 1,
       "iterationCountDelta": 0,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -463,8 +463,8 @@
       "maxIterations": 8,
       "accuracyTolerance": 2.7755575615628916e-7,
       "referenceFound": true,
-      "totalSecondsDelta": 0,
-      "totalSecondsRatio": 1,
+      "totalSecondsDelta": -1.7347234759768071e-18,
+      "totalSecondsRatio": 0.9999999999999999,
       "iterationCountDelta": 0,
       "maxRelativeEigenvalueErrorDelta": -8.2718061255302767e-25,
       "accuracyPassedChanged": false
@@ -527,8 +527,8 @@
       "maxIterations": 8,
       "accuracyTolerance": 0.000002220446049250313,
       "referenceFound": true,
-      "totalSecondsDelta": 0,
-      "totalSecondsRatio": 1,
+      "totalSecondsDelta": -1.7347234759768071e-18,
+      "totalSecondsRatio": 0.9999999999999999,
       "iterationCountDelta": 0,
       "maxRelativeEigenvalueErrorDelta": 0,
       "accuracyPassedChanged": false
@@ -575,8 +575,8 @@
       "maxIterations": 0,
       "accuracyTolerance": 0.000002220446049250313,
       "referenceFound": true,
-      "totalSecondsDelta": -1.3877787807814457e-17,
-      "totalSecondsRatio": 0.9999999999999999,
+      "totalSecondsDelta": 0,
+      "totalSecondsRatio": 1,
       "iterationCountDelta": null,
       "maxRelativeEigenvalueErrorDelta": -4.2351647362715017e-22,
       "accuracyPassedChanged": false

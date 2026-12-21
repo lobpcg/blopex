@@ -207,9 +207,16 @@ function [blockVectorX,lambda,varargout] = ...
 % matrices are computed explicitly near convergence, they stay explicit,
 % as in SciPy; the switch is relative to the Ritz values if they exceed 1,
 % and the restart thresholds depend on the precision. The constraints
-% are orthonormalized by Cholesky QR twice, which keeps them orthonormal
-% also if they are ill-conditioned. Invalid maxIterations and
-% residualTolerance are rejected.
+% are orthonormalized by Cholesky QR twice, and B-orthonormalized so if
+% operatorB is given, which keeps the projections accurate also if the
+% constraints are ill-conditioned. Invalid maxIterations,
+% residualTolerance and verbosityLevel are rejected, integer inputs are
+% converted to double, and operator outputs of a wrong size are reported.
+% The directions P are dropped once P'*(A*P) or P'*(B*P), with A*P and
+% B*P updated by the recurrence, is not Hermitian, which past stagnation
+% kept the Rayleigh-Ritz step from giving Ritz values below the exact ones.
+% If the residuals are not full rank, A*X and B*X are recomputed, and the
+% residuals from them, before the iterations stop.
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -256,7 +263,7 @@ function [blockVectorX,lambda,varargout] = ...
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %Begin
 % Function gather defined to be identity if nonexistent, before 2016a
-if exist("gather", "file") == 2 || exist("gather", "builtin") == 5
+if exist('gather', 'file') == 2 || exist('gather', 'builtin') == 5
     mygather=@(x)gather(x);
 else
     mygather=@(x)x;
@@ -297,11 +304,11 @@ residualTolerance = [];
 maxIterations = [];
 verbosityLevel = [];
 blockVectorY = []; sizeY = 0;
-if isstring(operatorA) && isscalar(operatorA)
+if isa(operatorA, 'string') && isscalar(operatorA)
     operatorA = char(operatorA);
 end
 for j = 1:nargin-2
-    if isstring(varargin{j}) && isscalar(varargin{j})
+    if isa(varargin{j}, 'string') && isscalar(varargin{j})
         varargin{j} = char(varargin{j}); %a function name, not a scalar
     end
     if isequal(size(varargin{j}),[n,n])
@@ -320,7 +327,8 @@ for j = 1:nargin-2
             error('BLOPEX:lobpcg:WrongConstraintsFormat',...
                 'Something wrong with blockVectorY input argument');
         end
-    elseif ischar(varargin{j}) || isa(varargin{j},'function_handle')
+    elseif (ischar(varargin{j}) && ~isempty(varargin{j})) || ...
+            isa(varargin{j},'function_handle') %'' and "" act as []
         if count_string == 0
             if isempty(operatorB)
                 operatorB = varargin{j};
@@ -360,6 +368,27 @@ for j = 1:nargin-2
         error('BLOPEX:lobpcg:UnrecognizedInput',...
             ['Input argument number ' int2str(j+2) ' not recognized.']);
     end
+end
+if ~isempty(verbosityLevel) && ~((isnumeric(verbosityLevel) || ...
+        islogical(verbosityLevel)) && isreal(verbosityLevel) && ...
+        isfinite(verbosityLevel) && verbosityLevel >= 0)
+    error('BLOPEX:lobpcg:InvalidVerbosityLevel',...
+        'verbosityLevel must be 0, 1, or 2.');
+end
+if ~isempty(blockVectorY) && ~isfloat(blockVectorY)
+    warning('BLOPEX:lobpcg:ConstraintsNotFloat',...
+        'blockVectorY of class %s is converted to double.',class(blockVectorY));
+    blockVectorY = double(blockVectorY);
+end
+if isnumeric(operatorA) && ~isfloat(operatorA)
+    warning('BLOPEX:lobpcg:OperatorNotFloat',...
+        'operatorA of class %s is converted to double.',class(operatorA));
+    operatorA = double(operatorA);
+end
+if isnumeric(operatorB) && ~isfloat(operatorB)
+    warning('BLOPEX:lobpcg:OperatorNotFloat',...
+        'operatorB of class %s is converted to double.',class(operatorB));
+    operatorB = double(operatorB);
 end
 blockVectorX = mygather(blockVectorX);
 blockVectorY = mygather(blockVectorY);
@@ -478,15 +507,31 @@ if hasConstraints
         else
             blockVectorBY = mygather(feval(operatorB,blockVectorY));
         end
-        gramYB = mygather(full(blockVectorY'*blockVectorBY));
-        gramYB = (gramYB'+gramYB)*0.5;
-        %its factor gives the solves with gramYB = Y'*B*Y in the projections
-        [cholYB, cholFlagYB] = chol(gramYB);
-        if cholFlagYB ~= 0
-            error('BLOPEX:lobpcg:ConstraintsNotFullRank',...
-                ['The constraint matrix blockVectorY is not full rank ',...
-                'or/and operatorB is not positive definite.']);
+        check_output_size(blockVectorBY, size(blockVectorY), 'operatorB');
+        % B-orthonormalize Y by Cholesky QR twice, as Q_C below, so that
+        % Y'*B*Y = I: the B-orthogonal projections then need no solves with
+        % Y'*B*Y, whose condition number is about cond(Y)^2
+        for qrPass = 1:2
+            gramYB = mygather(full(blockVectorY'*blockVectorBY));
+            gramYB = (gramYB'+gramYB)*0.5;
+            [cholYB, cholFlagYB] = chol(gramYB);
+            if cholFlagYB ~= 0
+                error('BLOPEX:lobpcg:ConstraintsNotFullRank',...
+                    ['The constraint matrix blockVectorY is not full rank ',...
+                    'or/and operatorB is not positive definite.']);
+            end
+            if issparse(blockVectorY) && isa(cholYB, 'double')
+                blockVectorY = blockVectorY / sparse(cholYB);
+            else
+                blockVectorY = blockVectorY / cholYB;
+            end
+            if issparse(blockVectorBY) && isa(cholYB, 'double')
+                blockVectorBY = blockVectorBY / sparse(cholYB);
+            else
+                blockVectorBY = blockVectorBY / cholYB;
+            end
         end
+        clear gramYB cholYB cholFlagYB
     end
 
     % Build an orthonormal basis Q_C for span(C), C = B*Y (or Y).
@@ -535,6 +580,7 @@ if hasConstraints
 
     if ~isempty(operatorT)
         blockVectorTQC = mygather(feval(operatorT, blockVectorQC));
+        check_output_size(blockVectorTQC, size(blockVectorQC), 'operatorT');
         if isa(blockVectorQC, 'double') && isa(blockVectorTQC, 'single')
             blockVectorTQC = double(blockVectorTQC);
         end
@@ -581,8 +627,7 @@ if hasConstraints
                 blockVectorX = blockVectorX - blockVectorQC*projCoeffX;
             end
         else
-            projCoeffX = cholYB\(cholYB'\(coordBY'*...
-                mygather(full(blockVectorQC'*blockVectorX))));
+            projCoeffX = coordBY'*mygather(full(blockVectorQC'*blockVectorX));
             if issparse(blockVectorX) && issparse(blockVectorY) && isa(projCoeffX, 'double')
                 blockVectorX = blockVectorX - blockVectorY*sparse(projCoeffX);
             else
@@ -634,6 +679,7 @@ else
     else
         blockVectorBX = mygather(feval(operatorB,blockVectorX));
     end
+    check_output_size(blockVectorBX, size(blockVectorX), 'operatorB');
     gramXBX=mygather(blockVectorX'*blockVectorBX);
     if ~isreal(gramXBX)
         gramXBX=(gramXBX+gramXBX')*0.5;
@@ -681,6 +727,7 @@ if isnumeric(operatorA)
 else
     blockVectorAX = mygather(feval(operatorA,blockVectorX));
 end
+check_output_size(blockVectorAX, size(blockVectorX), 'operatorA');
 %like operatorA*X, which may differ from X in class, e.g., if operatorA
 %is single, or sparsity, e.g., if operatorA is full and X sparse; the
 %class of A*R sets the switch to explicit Gram matrices, as in SciPy
@@ -711,9 +758,14 @@ if hasConstraints
             blockVectorAY = mygather(feval(operatorA,blockVectorY));
         end
     end
+    check_output_size(blockVectorAY, [n, sizeY], 'operatorA');
 end
 gramXAX = mygather(full(blockVectorX'*blockVectorAX));
 gramXAX = (gramXAX + gramXAX')*0.5;
+if ~all(isfinite(gramXAX(:)))
+    error('BLOPEX:lobpcg:InitialGramNotFinite',...
+        'blockVectorX''*operatorA*blockVectorX is not finite.');
+end
 % X is already (operatorB-)orthonormal, so the initial Rayleigh-Ritz step
 % is a standard Hermitian eigenproblem, as in SciPy; the later steps use
 % rayleigh_ritz
@@ -764,159 +816,203 @@ for iterationNumber=1:maxIterations+1
     %         bsxfun(@times,blockVectorBX(:,activeMask),lambda(activeMask)');
     %     end
     
-    %Computing all residuals
-    if isempty(operatorB)
-        %         if blockSize > 1
-        %     
-        %                 blockVectorX*spdiags(lambda,0,blockSize,blockSize);
-        %         else
-        %             blockVectorR = blockVectorAX - blockVectorX*lambda;
-        %             %to make blockVectorR full when lambda is just a scalar
-        %         end
-
-        if issparse(blockVectorX) && isa(lambda,'double')
-            blockVectorR = blockVectorAX - ...
-                blockVectorX*spdiags(lambda,0,blockSize,blockSize);
-        else
-            blockVectorR = blockVectorAX - ...
-                bsxfun(@times,blockVectorX,lambda');
-        end
-    else
-        %        if blockSize > 1
-        %     
-        %                 blockVectorBX*spdiags(lambda,0,blockSize,blockSize);
-        %        else
-        %             blockVectorR = blockVectorAX - blockVectorBX*lambda;
-        %        end
-
-        if issparse(blockVectorX) && isa(lambda,'double')
-            blockVectorR = blockVectorAX - ...
-                blockVectorBX*spdiags(lambda,0,blockSize,blockSize);
-        else
-            blockVectorR = blockVectorAX - ...
-                bsxfun(@times,blockVectorBX,lambda');
-        end
-    end
-    
-    %Projecting all residuals onto C^\perp = (B*Y)^\perp before measuring norms
-    if hasConstraints
-        if ~issparse(blockVectorR) && isa(blockVectorR, 'single')
-            if issparse(blockVectorQC)
-                blockVectorQC = full(blockVectorQC);
+    %The residuals are computed from A*X and B*X updated by the recurrence.
+    %Near attainable accuracy, more so in single, its errors can make the
+    %residuals nearly dependent, while those of operatorA times X are not:
+    %on a Sakurai matrix in single, 10 of 20 runs stopped early without
+    %the retry below. If the residuals are not full rank, A*X and B*X are
+    %recomputed, and the residuals from them, P is dropped in this step,
+    %and the iterations stop only if the residuals are still not full rank
+    residualRefreshed = 0;
+    stopIterations = false;
+    for residualPass = 1:2
+        if residualPass == 2
+            if verbosityLevel
+                fprintf(['Restart on step %i with A*X and B*X recomputed, ',...
+                    'as the residuals were not full rank \n'],iterationNumber);
             end
-            if issparse(blockVectorY)
-                blockVectorY = full(blockVectorY);
-            end
-            if ~isempty(operatorT) && issparse(blockVectorTQC)
-                blockVectorTQC = full(blockVectorTQC);
-            end
-            if issparse(blockVectorAY)
-                blockVectorAY = full(blockVectorAY);
-            end
-        end
-        for projPass = 1:2
-            projCoeffR = mygather(blockVectorQC'*blockVectorR);
-            if issparse(blockVectorR) && issparse(blockVectorQC) && isa(projCoeffR, 'double')
-                blockVectorR = blockVectorR - blockVectorQC*sparse(projCoeffR);
+            if isnumeric(operatorA)
+                blockVectorAX = mygather(operatorA*blockVectorX);
             else
-                blockVectorR = blockVectorR - blockVectorQC*projCoeffR;
+                blockVectorAX = mygather(feval(operatorA,blockVectorX));
             end
-        end
-        clear projCoeffR projPass
-    end
-    
-    residualNorms = mygather(full(sqrt(sum(conj(blockVectorR).*blockVectorR)')));
-    residualNormsHistory(1:blockSize,iterationNumber) = ...
-        mygather(residualNorms);
-    
-    %index antifreeze
-    activeMask = full(residualNorms > residualTolerance) & activeMask;
-    %activeMask = full(residualNorms > residualTolerance);
-    %above allows vectors back into active, which causes problems with frosen Ps
-    %activeMask = full(residualNorms > 0);      %iterate all, ignore freeze
-    
-    currentBlockSize = mygather(sum(activeMask));
-    if  currentBlockSize == 0
-        break %all eigenpairs converged
-    end
-    if iterationNumber > maxIterations
-        break %maxIterations steps are done; the last iterate is checked
-    end
-    
-    %Applying the (constraint-projected) preconditioner operatorT to active residuals
-    if ~isempty(operatorT)
-        if hasConstraints && schurPreconditioner
-            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                blockVectorQC*(gramYT\mygather(full(blockVectorTQC'*...
-                blockVectorR(:,activeMask))));
-        end
-        blockVectorR(:,activeMask) = ...
-            mygather(feval(operatorT,blockVectorR(:,activeMask)));
-        if hasConstraints
-            for projPass = 1:2
-                if schurPreconditioner
-                    blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                        blockVectorTQC*(gramYT\mygather(full(blockVectorQC'*...
-                        blockVectorR(:,activeMask))));
+            if ~isempty(operatorB)
+                if isnumeric(operatorB)
+                    blockVectorBX = mygather(operatorB*blockVectorX);
                 else
-                    blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-                        blockVectorQC*mygather(full(blockVectorQC'*...
-                        blockVectorR(:,activeMask)));
+                    blockVectorBX = mygather(feval(operatorB,blockVectorX));
                 end
             end
-            clear projPass
+            residualRefreshed = 1;
         end
-    end
-    
-    %Making active (preconditioned) residuals orthogonal to blockVectorX
-    if isempty(operatorB)
-        blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-            blockVectorX*mygather(blockVectorX'*blockVectorR(:,activeMask));
-    else
-        blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
-            blockVectorX*mygather(blockVectorBX'*blockVectorR(:,activeMask));
-    end
-    
-    %Making active residuals orthonormal
-    if isempty(operatorB)
-        %[blockVectorR(:,activeMask),gramRBR]=...
-        %qr(blockVectorR(:,activeMask),0); %to increase stability
-        gramRBR=mygather(blockVectorR(:,activeMask)'*blockVectorR(:,activeMask));
-        if ~isreal(gramRBR)
-            gramRBR=(gramRBR+gramRBR')*0.5;
-        end
-        [gramRBR,cholFlag]=chol(gramRBR);
-        if  cholFlag == 0
-            blockVectorR(:,activeMask) = blockVectorR(:,activeMask)/gramRBR;
+        %Computing all residuals
+        if isempty(operatorB)
+            %         if blockSize > 1
+            %     
+            %                 blockVectorX*spdiags(lambda,0,blockSize,blockSize);
+            %         else
+            %             blockVectorR = blockVectorAX - blockVectorX*lambda;
+            %             %to make blockVectorR full when lambda is just a scalar
+            %         end
+
+            if issparse(blockVectorX) && isa(lambda,'double')
+                blockVectorR = blockVectorAX - ...
+                    blockVectorX*spdiags(lambda,0,blockSize,blockSize);
+            else
+                blockVectorR = blockVectorAX - ...
+                    bsxfun(@times,blockVectorX,lambda');
+            end
         else
-            warning('BLOPEX:lobpcg:ResidualNotFullRank',...
-                'The residual is not full rank.');
-            break
+            %        if blockSize > 1
+            %     
+            %                 blockVectorBX*spdiags(lambda,0,blockSize,blockSize);
+            %        else
+            %             blockVectorR = blockVectorAX - blockVectorBX*lambda;
+            %        end
+
+            if issparse(blockVectorX) && isa(lambda,'double')
+                blockVectorR = blockVectorAX - ...
+                    blockVectorBX*spdiags(lambda,0,blockSize,blockSize);
+            else
+                blockVectorR = blockVectorAX - ...
+                    bsxfun(@times,blockVectorBX,lambda');
+            end
         end
-    else
-        if isnumeric(operatorB)
-            blockVectorBR(:,activeMask) = ...
-                mygather(operatorB*blockVectorR(:,activeMask));
-        else
-            blockVectorBR(:,activeMask) = ...
-                mygather(feval(operatorB,blockVectorR(:,activeMask)));
+    
+        %Projecting all residuals onto C^\perp = (B*Y)^\perp before measuring norms
+        if hasConstraints
+            if ~issparse(blockVectorR) && isa(blockVectorR, 'single')
+                if issparse(blockVectorQC)
+                    blockVectorQC = full(blockVectorQC);
+                end
+                if issparse(blockVectorY)
+                    blockVectorY = full(blockVectorY);
+                end
+                if ~isempty(operatorT) && issparse(blockVectorTQC)
+                    blockVectorTQC = full(blockVectorTQC);
+                end
+                if issparse(blockVectorAY)
+                    blockVectorAY = full(blockVectorAY);
+                end
+            end
+            for projPass = 1:2
+                projCoeffR = mygather(blockVectorQC'*blockVectorR);
+                if issparse(blockVectorR) && issparse(blockVectorQC) && isa(projCoeffR, 'double')
+                    blockVectorR = blockVectorR - blockVectorQC*sparse(projCoeffR);
+                else
+                    blockVectorR = blockVectorR - blockVectorQC*projCoeffR;
+                end
+            end
+            clear projCoeffR projPass
         end
-        gramRBR=mygather(blockVectorR(:,activeMask)'*blockVectorBR(:,activeMask));
-        if ~isreal(gramRBR)
-            gramRBR=(gramRBR+gramRBR')*0.5;
+    
+        residualNorms = mygather(full(sqrt(sum(conj(blockVectorR).*blockVectorR)')));
+        residualNormsHistory(1:blockSize,iterationNumber) = ...
+            mygather(residualNorms);
+    
+        if residualPass == 1
+            %index antifreeze
+            activeMask = full(residualNorms > residualTolerance) & activeMask;
+            %activeMask = full(residualNorms > residualTolerance);
+            %above allows vectors back into active, which causes problems with frosen Ps
+            %activeMask = full(residualNorms > 0);      %iterate all, ignore freeze
+        
+            currentBlockSize = mygather(sum(activeMask));
+            if  currentBlockSize == 0
+                stopIterations = true;
+                break %all eigenpairs converged
+            end
+            if iterationNumber > maxIterations
+                stopIterations = true;
+                break %maxIterations steps are done; the last iterate is checked
+            end
         end
-        [gramRBR,cholFlag]=chol(gramRBR);
-        if  cholFlag == 0
+    
+        %Applying the (constraint-projected) preconditioner operatorT to active residuals
+        if ~isempty(operatorT)
+            if hasConstraints && schurPreconditioner
+                blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                    blockVectorQC*(gramYT\mygather(full(blockVectorTQC'*...
+                    blockVectorR(:,activeMask))));
+            end
             blockVectorR(:,activeMask) = ...
-                blockVectorR(:,activeMask)/gramRBR;
-            blockVectorBR(:,activeMask) = ...
-                blockVectorBR(:,activeMask)/gramRBR;
-        else
-            warning('BLOPEX:lobpcg:ResidualNotFullRankOrElse',...
-                ['The residual is not full rank or/and operatorB ',...
-                'is not positive definite.']);
-            break
+                mygather(feval(operatorT,blockVectorR(:,activeMask)));
+            if hasConstraints
+                for projPass = 1:2
+                    if schurPreconditioner
+                        blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                            blockVectorTQC*(gramYT\mygather(full(blockVectorQC'*...
+                            blockVectorR(:,activeMask))));
+                    else
+                        blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                            blockVectorQC*mygather(full(blockVectorQC'*...
+                            blockVectorR(:,activeMask)));
+                    end
+                end
+                clear projPass
+            end
         end
+    
+        %Making active (preconditioned) residuals orthogonal to blockVectorX
+        if isempty(operatorB)
+            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                blockVectorX*mygather(blockVectorX'*blockVectorR(:,activeMask));
+        else
+            blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
+                blockVectorX*mygather(blockVectorBX'*blockVectorR(:,activeMask));
+        end
+    
+        %Making active residuals orthonormal
+        if isempty(operatorB)
+            %[blockVectorR(:,activeMask),gramRBR]=...
+            %qr(blockVectorR(:,activeMask),0); %to increase stability
+            gramRBR=mygather(blockVectorR(:,activeMask)'*blockVectorR(:,activeMask));
+            if ~isreal(gramRBR)
+                gramRBR=(gramRBR+gramRBR')*0.5;
+            end
+            [gramRBR,cholFlag]=chol(gramRBR);
+            if  cholFlag == 0
+                blockVectorR(:,activeMask) = blockVectorR(:,activeMask)/gramRBR;
+            elseif residualPass == 1
+                continue %retry with A*X recomputed
+            else
+                warning('BLOPEX:lobpcg:ResidualNotFullRank',...
+                    'The residual is not full rank.');
+                stopIterations = true;
+                break
+            end
+        else
+            if isnumeric(operatorB)
+                blockVectorBR(:,activeMask) = ...
+                    mygather(operatorB*blockVectorR(:,activeMask));
+            else
+                blockVectorBR(:,activeMask) = ...
+                    mygather(feval(operatorB,blockVectorR(:,activeMask)));
+            end
+            gramRBR=mygather(blockVectorR(:,activeMask)'*blockVectorBR(:,activeMask));
+            if ~isreal(gramRBR)
+                gramRBR=(gramRBR+gramRBR')*0.5;
+            end
+            [gramRBR,cholFlag]=chol(gramRBR);
+            if  cholFlag == 0
+                blockVectorR(:,activeMask) = ...
+                    blockVectorR(:,activeMask)/gramRBR;
+                blockVectorBR(:,activeMask) = ...
+                    blockVectorBR(:,activeMask)/gramRBR;
+            elseif residualPass == 1
+                continue %retry with A*X and B*X recomputed
+            else
+                warning('BLOPEX:lobpcg:ResidualNotFullRankOrElse',...
+                    ['The residual is not full rank or/and operatorB ',...
+                    'is not positive definite.']);
+                stopIterations = true;
+                break
+            end
+        end
+        break
+    end
+    if stopIterations
+        break
     end
     clear gramRBR;
     if hasConstraints
@@ -931,8 +1027,8 @@ for iterationNumber=1:maxIterations+1
                         blockVectorQC*alphaR;
                 end
             else
-                alphaR = cholYB\(cholYB'\(coordBY'*mygather(full(blockVectorQC'*...
-                    blockVectorR(:,activeMask)))));
+                alphaR = coordBY'*mygather(full(blockVectorQC'*...
+                    blockVectorR(:,activeMask)));
                 if issparse(blockVectorR) && issparse(blockVectorY) && isa(alphaR, 'double')
                     blockVectorR(:,activeMask) = blockVectorR(:,activeMask) - ...
                         blockVectorY*sparse(alphaR);
@@ -989,6 +1085,9 @@ for iterationNumber=1:maxIterations+1
         activePSize=size(blockVectorP(:,activeMask),2);
         restart=0;
     end
+    if residualRefreshed
+        restart=1; %P, A*P and B*P come from the same recurrence
+    end
     
     % (A*X)'*R and below (B*X)'*R, not X'*(A*R) and X'*(B*R) as in SciPy:
     % the rows of X in the Gram matrices then use only the A*X and B*X
@@ -1041,11 +1140,22 @@ for iterationNumber=1:maxIterations+1
             end
         else
             gramPBP=mygather(blockVectorP(:,activeMask)'*blockVectorBP(:,activeMask));
-            if ~isreal(gramPBP)
-                gramPBP=(gramPBP+gramPBP')*0.5;
+            %B*P is updated by the recurrence, as A*P is; see the test of
+            %P'*(A*P) in the Rayleigh-Ritz step below
+            skewedPBP = is_skewed(gramPBP);
+            if ~skewedPBP
+                if ~isreal(gramPBP)
+                    gramPBP=(gramPBP+gramPBP')*0.5;
+                end
+                [gramPBP,cholFlag]=chol(gramPBP);
             end
-            [gramPBP,cholFlag]=chol(gramPBP);
-            if  cholFlag == 0
+            if skewedPBP
+                if verbosityLevel
+                    fprintf(['Restart on step %i as B*P drifted from ',...
+                        'operatorB times P \n'],iterationNumber);
+                end
+                restart = 1;
+            elseif  cholFlag == 0
                 blockVectorP(:,activeMask) = ...
                     blockVectorP(:,activeMask)/gramPBP;
                 blockVectorAP(:,activeMask) = ...
@@ -1080,8 +1190,8 @@ for iterationNumber=1:maxIterations+1
                             blockVectorAY*alphaP;
                     end
                 else
-                    alphaP = cholYB\(cholYB'\(coordBY'*mygather(full(blockVectorQC'*...
-                        blockVectorP(:,activeMask)))));
+                    alphaP = coordBY'*mygather(full(blockVectorQC'*...
+                        blockVectorP(:,activeMask)));
                     if issparse(blockVectorP) && issparse(blockVectorY) && isa(alphaP, 'double')
                         blockVectorP(:,activeMask) = blockVectorP(:,activeMask) - ...
                             blockVectorY*sparse(alphaP);
@@ -1117,6 +1227,24 @@ for iterationNumber=1:maxIterations+1
                 blockVectorP(:,activeMask)));
             gramPAP=mygather(full(blockVectorAP(:,activeMask)'*...
                 blockVectorP(:,activeMask)));
+            %A*P is updated by the recurrence, never recomputed, so P'*(A*P)
+            %is Hermitian only while A*P stays consistent with operatorA
+            %times P. Past stagnation, P is rounding noise, the two terms of
+            %its update nearly cancel, and the error of A*P can grow in every
+            %step until the Rayleigh-Ritz step gives Ritz values below the
+            %exact ones: in forced iterations past convergence, 0 to 3 of
+            %100 runs returned a wrong eigenvalue, in MATLAB and Octave, in
+            %double and single, with and without operatorB. P is dropped, as
+            %for an ill-conditioned gramB, once P'*(A*P) is not Hermitian
+            %beyond sqrt(eps)
+            if is_skewed(gramPAP)
+                if verbosityLevel
+                    fprintf(['Restart on step %i as A*P drifted from ',...
+                        'operatorA times P \n'],iterationNumber);
+                end
+                restart=1;
+                continue
+            end
             gramPAP=(gramPAP'+gramPAP)*0.5;
             
             if explicitGramFlag
@@ -1156,9 +1284,12 @@ for iterationNumber=1:maxIterations+1
                     gramXBP' gramRBP' gramPBP ];
                 clear   gramPBP
             else
-                gramB=[eye(blockSize) zeros(blockSize,activeRSize) gramXBP
-                    zeros(blockSize,activeRSize)' eye(activeRSize) gramRBP
-                    gramXBP' gramRBP' eye(activePSize) ];
+                gramClass = class(gramA); %as for the [X R] Gram matrix below
+                gramB=[eye(blockSize,gramClass) ...
+                    zeros(blockSize,activeRSize,gramClass) gramXBP
+                    zeros(activeRSize,blockSize,gramClass) ...
+                    eye(activeRSize,gramClass) gramRBP
+                    gramXBP' gramRBP' eye(activePSize,gramClass) ];
             end
             
             clear gramXBP  gramRBP;
@@ -1209,7 +1340,9 @@ for iterationNumber=1:maxIterations+1
             continue
         end
 
-        condestG = log10(cond(gramB))+1;
+        %cond(gramB) is capped at 1/eps, so that a singular gramB, with
+        %cond(gramB) = Inf, cannot make condestGmean infinite afterwards
+        condestG = min(log10(cond(gramB)), -log10(eps(class(gramB))))+1;
         %the thresholds 2 = 1+1 and 8 = 1+7 for double are scaled to the
         %precision of gramB, e.g., to 1+0.44 and 1+7*0.44 for single
         condScale = log10(eps(class(gramB)))/log10(eps);
@@ -1302,8 +1435,7 @@ for iterationNumber=1:maxIterations+1
                     blockVectorAX = blockVectorAX - blockVectorAY*alphaX;
                 end
             else
-                alphaX = cholYB\(cholYB'\(coordBY'*...
-                    mygather(full(blockVectorQC'*blockVectorX))));
+                alphaX = coordBY'*mygather(full(blockVectorQC'*blockVectorX));
                 if issparse(blockVectorX) && issparse(blockVectorY) && isa(alphaX, 'double')
                     blockVectorX = blockVectorX - blockVectorY*sparse(alphaX);
                 else
@@ -1337,6 +1469,17 @@ for iterationNumber=1:maxIterations+1
 end
 %The main step of the method was the CG cycle: end
 %Postprocessing
+%The last iterate is postprocessed, not the one with the smallest mean
+%residual norm, as SciPy does (lobpcg.py on main, lines 702-707, 989-993
+%and 1009, ending its histories there too). The residual norms in the
+%loop use A*X updated by the recurrence, so near convergence they fall far
+%below the attainable eps*norm(A), e.g., to 1e-17 for the 3-D Laplacian,
+%and do not tell which iterate is the most accurate: with tol = 0 (grid
+%20x21x22, blockSize 4, double and single, with and without
+%preconditioning), the true residual norms of the best iterate were at
+%most 2.3 times smaller than those of the last one, and those of SciPy's
+%choice at most 1.7 times; not worth one more n-by-blockSize array and
+%returning an earlier iterate.
 %Making sure blockVectorX satisfies the blockVectorY constraints before final RR
 if hasConstraints
     for projPass = 1:2
@@ -1348,8 +1491,7 @@ if hasConstraints
                 blockVectorX = blockVectorX - blockVectorQC*projCoeffX;
             end
         else
-            projCoeffX = cholYB\(cholYB'\(coordBY'*...
-                mygather(full(blockVectorQC'*blockVectorX))));
+            projCoeffX = coordBY'*mygather(full(blockVectorQC'*blockVectorX));
             if issparse(blockVectorX) && issparse(blockVectorY) && isa(projCoeffX, 'double')
                 blockVectorX = blockVectorX - blockVectorY*sparse(projCoeffX);
             else
@@ -1478,6 +1620,13 @@ varargout(2)={lambdaHistory(1:blockSize,1:iterationNumber+1)};
 varargout(3)={residualNormsHistory(1:blockSize,1:iterationNumber+1)};
 end
 
+function skewed = is_skewed(gram)
+%IS_SKEWED True if the Gram matrix gram of a Hermitian operator is not
+%Hermitian beyond sqrt(eps), relative to the norm of its Hermitian part.
+skewed = norm(gram-gram','fro') > ...
+    sqrt(eps(class(gram)))*norm(gram+gram','fro');
+end
+
 function [coord,lambda] = rayleigh_ritz(gramA,cholB,count)
 %RAYLEIGH_RITZ The count smallest eigenpairs of gramA*coord =
 %gramB*coord*diag(lambda) from the Cholesky factor cholB of gramB =
@@ -1491,4 +1640,13 @@ gramA = (gramA+gramA')*0.5;
 [lambda,order] = sort(real(diag(gramA)));
 lambda = lambda(1:count);
 coord = cholB\coord(:,order(1:count));
+end
+
+function check_output_size(output, inputSize, operatorName)
+%CHECK_OUTPUT_SIZE Error unless an operator kept the size of its input.
+if ~isequal(size(output), inputSize)
+    error('BLOPEX:lobpcg:OperatorOutputSize',...
+        '%s returned a %i-by-%i array for a %i-by-%i input.',operatorName,...
+        size(output,1),size(output,2),inputSize(1),inputSize(2));
+end
 end

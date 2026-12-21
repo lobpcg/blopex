@@ -78,6 +78,7 @@ function test_lobpcg
         run_case('tracks initial and final history endpoints', @test_history_endpoints), ...
         run_case('ends histories with the postprocessing step', @test_history_ends_with_postprocessing), ...
         run_case('warns for rank-deficient residuals', @test_rank_deficient_residual), ...
+        run_case('recomputes A*X for nearly dependent residuals in single', @test_residual_refresh_single), ...
         run_case('uses explicit Gram matrices near convergence', @test_explicit_gram_path), ...
         run_case('returns histories and produces diagnostics', @test_histories_and_diagnostics), ...
         run_case('reports sparse-constraint mismatch', @test_sparsity_warning), ...
@@ -109,7 +110,8 @@ function test_lobpcg
         run_case('restarts or stops if the Gram matrix is not positive definite', @test_gram_not_positive_definite_restart_and_stop), ...
         run_case('stops or skips the final step if the Gram matrices are not finite', @test_non_finite_gram_matrices), ...
         run_case('sets failureFlag from the final residual norms', @test_failure_flag_matches_final_residuals), ...
-        run_case('converges with nearly dependent constraints', @test_ill_conditioned_constraints)];
+        run_case('converges with nearly dependent constraints', @test_ill_conditioned_constraints), ...
+        run_case('reports operator outputs of a wrong size', @test_operator_output_size)];
     
     passed = sum([results.passed]);
     fprintf('\nLOBPCG test suite: %d passed, %d failed.\n', ...
@@ -719,6 +721,29 @@ function test_rank_deficient_residual
         @rank_deficient_preconditioner, tolerance, ...
         maxIterations, quiet), ...
         'BLOPEX:lobpcg:ResidualNotFullRank');
+end
+
+function test_residual_refresh_single
+    % Near attainable accuracy in single, the residuals computed from the
+    % recurrence-updated A*X can be nearly dependent, and their Cholesky
+    % factorization then fails; lobpcg.m recomputes A*X and the residuals
+    % instead of stopping. Without that, this run stopped after about 230
+    % of 2000 steps, with relative eigenvalue errors of 0.9 in MATLAB and 3
+    % in GNU Octave; with it, all steps ran, with errors of 1e-3 to 2e-3.
+    n = 50;
+    m = 3;
+    maxIterations = 2000;
+    [sakuraiSparse, ~, exactValues] = make_sakurai_operator(n, m);
+    initialVectors = single(sin((1:n)' * (1:m) + 3));
+    [~, values, ~, lambdaHistory] = lobpcg(initialVectors, ...
+        single(full(sakuraiSparse)), 1e-9, maxIterations, C.quiet);
+    assert(size(lambdaHistory, 2) == maxIterations + 2, ...
+        'The iterations stopped after %d of %d steps.', ...
+        size(lambdaHistory, 2) - 2, maxIterations);
+    valueError = max(abs(sort(double(values(:))) - exactValues) ./ exactValues);
+    assert(valueError <= 1e-2, ...
+        'Sakurai(n=%d) in single: relative eigenvalue error %.3e.', ...
+        n, valueError);
 end
 
 function test_explicit_gram_path
@@ -1425,6 +1450,12 @@ function test_invalid_scalar_inputs
         expect_error(@() lobpcg(initialVectors, operatorA, badValue, ...
             maxIterations, quiet), 'BLOPEX:lobpcg:InvalidResidualTolerance');
     end
+    badVerbosity = {NaN, -1};
+    for caseIndex = 1:numel(badVerbosity)
+        badValue = badVerbosity{caseIndex};
+        expect_error(@() lobpcg(initialVectors, operatorA, tolerance, ...
+            maxIterations, badValue), 'BLOPEX:lobpcg:InvalidVerbosityLevel');
+    end
 end
 
 function test_string_and_integer_inputs
@@ -1435,18 +1466,48 @@ function test_string_and_integer_inputs
         C.standardMaxIterations, C.quiet);
     assert(flag == 0);
     assert_close(values, C.smallestGeneralizedEigenvalues, C.valueComparisonTolerance);
+    % An empty string is a placeholder, as [] is, not a function name: the
+    % preconditioner name after it is used, not ignored with a warning.
+    [~, values, flag, lambdaHistory] = lobpcg(initialVectors, ...
+        "lobpcg_test_operator", "lobpcg_test_b_operator", "", ...
+        "lobpcg_test_preconditioner", C.standardTolerance, ...
+        C.standardMaxIterations, C.quiet);
+    [~, ~, ~, expectedHistory] = lobpcg(initialVectors, ...
+        "lobpcg_test_operator", "lobpcg_test_b_operator", ...
+        "lobpcg_test_preconditioner", C.standardTolerance, ...
+        C.standardMaxIterations, C.quiet);
+    assert(flag == 0 && isequal(size(lambdaHistory), size(expectedHistory)));
+    assert_close(lambdaHistory, expectedHistory, C.valueComparisonTolerance);
+    assert_close(values, C.smallestGeneralizedEigenvalues, C.valueComparisonTolerance);
     % Integer initial vectors are converted to double, with a warning.
     integerVectors = int32(round(10 * initialVectors));
     tolerance = C.standardTolerance;
     quiet = C.quiet;
     assertWarningId(@() lobpcg(integerVectors, operatorA, tolerance, 0, quiet), ...
         'BLOPEX:lobpcg:FirstInputNotFloat');
-    warningState = warning('off', 'BLOPEX:lobpcg:FirstInputNotFloat');
+    % So are integer constraints and operator matrices.
+    integerConstraints = int32([ones(C.matrixSize, 1), (1:C.matrixSize)']);
+    assertWarningId(@() lobpcg(initialVectors, operatorA, integerConstraints, ...
+        tolerance, 0, quiet), 'BLOPEX:lobpcg:ConstraintsNotFloat');
+    integerOperator = int32(operatorA);
+    assertWarningId(@() lobpcg(initialVectors, integerOperator, tolerance, 0, ...
+        quiet), 'BLOPEX:lobpcg:OperatorNotFloat');
+    warningState = warning;
     warningCleanup = onCleanup(@() warning(warningState));
+    warning('off', 'BLOPEX:lobpcg:FirstInputNotFloat');
+    warning('off', 'BLOPEX:lobpcg:ConstraintsNotFloat');
+    warning('off', 'BLOPEX:lobpcg:OperatorNotFloat');
     [vectors, values, flag] = lobpcg(integerVectors, operatorA, ...
         C.standardTolerance, C.standardMaxIterations, C.quiet);
     assert(flag == 0 && isa(vectors, 'double'));
     assert_close(values, C.smallestEigenvalues, C.valueComparisonTolerance);
+    [~, values, flag] = lobpcg(initialVectors, integerOperator, ...
+        integerConstraints, C.standardTolerance, C.standardMaxIterations, C.quiet);
+    [~, expected] = lobpcg(initialVectors, operatorA, ...
+        double(integerConstraints), C.standardTolerance, ...
+        C.standardMaxIterations, C.quiet);
+    assert(flag == 0);
+    assert_close(values, expected, C.valueComparisonTolerance);
     clear warningCleanup
 end
 
@@ -1600,6 +1661,10 @@ function test_non_finite_gram_matrices
     tolerance = C.standardTolerance;
     maxIterations = C.standardMaxIterations;
     quiet = C.quiet;
+    % Call 1 is A*X of the initial step, with nothing to fall back on.
+    lobpcg_test_nan_a('reset', 1);
+    expect_error(@() lobpcg(initialVectors, 'lobpcg_test_nan_a', ...
+        tolerance, maxIterations, quiet), 'BLOPEX:lobpcg:InitialGramNotFinite');
     lobpcg_test_nan_a('reset', 3);
     assertWarningId(@() lobpcg(initialVectors, 'lobpcg_test_nan_a', ...
         tolerance, maxIterations, quiet), 'BLOPEX:lobpcg:GramNotPositiveDefinite');
@@ -1670,17 +1735,33 @@ function test_ill_conditioned_constraints
     assert(flag == 0);
     assert_close(sort(values), expected(1:C.blockSize), 1e-8);
     assert(norm(orth(exactY)' * vectors) <= 1e-9);
-    % With operatorB, the B-orthogonal projections solve with Y'*B*Y, whose
-    % condition number is about 1e13, so the residual norms level off near
-    % 1e-8, and the tolerance is 1e-7.
+    % With operatorB, Y'*B*Y has condition number about 1e13, but Y is also
+    % B-orthonormalized twice, so the projections solve nothing with it.
     nullBasis = null((operatorB * exactY)');
     expected = sort(real(eig(nullBasis' * operatorA * nullBasis, ...
         nullBasis' * operatorB * nullBasis)));
     [vectors, values, flag] = lobpcg(initialVectors, operatorA, operatorB, ...
-        constraints, 10 * C.standardTolerance, C.standardMaxIterations, C.quiet);
+        constraints, C.standardTolerance, C.standardMaxIterations, C.quiet);
     assert(flag == 0);
     assert_close(sort(values), expected(1:C.blockSize), 1e-8);
     assert(norm(exactY' * operatorB * vectors) <= 1e-12 * norm(exactY));
+end
+
+function test_operator_output_size
+    % Function operators must return arrays of the size of their inputs.
+    [initialVectors, operatorA] = makeProblemData();
+    tolerance = C.standardTolerance;
+    maxIterations = C.standardMaxIterations;
+    quiet = C.quiet;
+    truncate = @(x) x(1:end - 1, :);
+    expect_error(@() lobpcg(initialVectors, truncate, tolerance, ...
+        maxIterations, quiet), 'BLOPEX:lobpcg:OperatorOutputSize');
+    expect_error(@() lobpcg(initialVectors, operatorA, truncate, tolerance, ...
+        maxIterations, quiet), 'BLOPEX:lobpcg:OperatorOutputSize');
+    constraints = eye(C.matrixSize, 2);
+    expect_error(@() lobpcg(initialVectors, operatorA, [], truncate, ...
+        constraints, tolerance, maxIterations, quiet), ...
+        'BLOPEX:lobpcg:OperatorOutputSize');
 end
 
 function remove_fault_folder(faultFolder, warningState)
