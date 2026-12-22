@@ -215,8 +215,10 @@ function [blockVectorX,lambda,varargout] = ...
 % The directions P are dropped once P'*(A*P) or P'*(B*P), with A*P and
 % B*P updated by the recurrence, is not Hermitian, which past stagnation
 % kept the Rayleigh-Ritz step from giving Ritz values below the exact ones.
-% If the residuals are not full rank, A*X and B*X are recomputed, and the
-% residuals from them, before the iterations stop.
+% If the residuals are not full rank, the previous Rayleigh-Ritz step is
+% redone with X'*(A*P) and X'*(B*P) as the blocks of X and P in its Gram
+% matrices, and if they are still not full rank, A*X and B*X are
+% recomputed, and the residuals from them, before the iterations stop.
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -791,6 +793,11 @@ activeMask = true(blockSize,1);
 %The extra pass maxIterations+1 only computes the residuals of the last
 %iterate, for the convergence check and the histories, and then stops.
 explicitGramFlag = false; %implicit Gram matrices until the residuals are small
+%The inputs of the last Rayleigh-Ritz step that used P, kept to redo it,
+%and whether the next step with P uses X'*(A*P) and X'*(B*P) instead of
+%(A*X)'*P and (B*X)'*P: see pass 2 of the residuals below
+lastStepWithP = [];
+useOldBlockXP = false;
 for iterationNumber=1:maxIterations+1
     
     %     %Computing the active residuals
@@ -816,17 +823,106 @@ for iterationNumber=1:maxIterations+1
     %         bsxfun(@times,blockVectorBX(:,activeMask),lambda(activeMask)');
     %     end
     
-    %The residuals are computed from A*X and B*X updated by the recurrence.
-    %Near attainable accuracy, more so in single, its errors can make the
-    %residuals nearly dependent, while those of operatorA times X are not:
-    %on a Sakurai matrix in single, 10 of 20 runs stopped early without
-    %the retry below. If the residuals are not full rank, A*X and B*X are
-    %recomputed, and the residuals from them, P is dropped in this step,
-    %and the iterations stop only if the residuals are still not full rank
+    %If the residuals are not full rank, pass 2 below redoes the previous
+    %Rayleigh-Ritz step with the blocks X'*(A*P) and X'*(B*P), and computes
+    %the residuals of its new X (see there). If these are not full rank
+    %either, pass 3 recomputes A*X and B*X, and the residuals from them,
+    %and drops P in this step: the residuals computed from A*X and B*X
+    %updated by the recurrence can be nearly dependent near attainable
+    %accuracy, more so in single, while those of operatorA times X are not
+    %(on a Sakurai matrix in single, 10 of 20 runs stopped early without
+    %pass 3). The iterations stop only if the residuals are still not full
+    %rank after pass 3
     residualRefreshed = 0;
     stopIterations = false;
-    for residualPass = 1:2
+    for residualPass = 1:3
         if residualPass == 2
+            %Redo the previous Rayleigh-Ritz step, with P, as SciPy computed it
+            %before scipy#27325, and compute the residuals of its new X.
+            %
+            %Why this works. The blocks (A*X)'*P and (B*X)'*P of the Gram
+            %matrices (see gramXAP and gramXBP below) keep the rows of X
+            %consistent with the residuals, which in single prevents Ritz
+            %values far below the smallest eigenvalue (scipy#27325). But in
+            %ill-conditioned problems without a good preconditioner, such as
+            %the smallest singular values, from 1e-6, of a sparse matrix S
+            %with singular values up to 5, i.e., operatorA = S'*S of
+            %condition number 3e13 (the svds test test_small_sigma_sparse in
+            %SciPy), the residuals of the columns can turn nearly parallel
+            %long before the attainable accuracy, all dominated by the same
+            %eigenvectors at the top of the spectrum, so that their Gram
+            %matrix is singular in double too: in 10 of 28 runs in MATLAB and
+            %Octave, with different BLAS kernels, the iterations stopped.
+            %Nor does it come from the drift of A*X or A*P, updated by the
+            %recurrence: computing both exactly in every step (in SciPy) does
+            %not prevent it. What prevents it are the blocks X'*(A*P) and
+            %X'*(B*P), precisely because A*P and B*P are updated by the
+            %recurrence: they then differ from (A*X)'*P and (B*X)'*P by the
+            %drift of A*P and B*P, and this small perturbation moves the
+            %iterations off the path on which the residuals align; with A*P
+            %computed exactly, the two forms agree and the residuals align
+            %too. Used in every step, however, these blocks bring back the
+            %Ritz values below the smallest eigenvalue in single, in most
+            %runs on the Sakurai matrix. So they are used only to redo the
+            %step that produced the dependent residuals, and in the next step
+            %with P (see useOldBlockXP below). This removed every early stop
+            %in those 28 runs, with eigenvalues as accurate as in the runs
+            %without a stop, and kept the other results tested at the same
+            %accuracy. The redo needs no products by operatorA, operatorB or
+            %operatorT: the inputs of the step are kept (see lastStepWithP).
+            %With constraints, the redo is skipped and pass 3 follows: the
+            %new X would also need the projections that follow the update of
+            %X below
+            if isempty(lastStepWithP) || ...
+                    lastStepWithP.iteration ~= iterationNumber-1 || ...
+                    hasConstraints
+                continue
+            end
+            stepSizes = [blockSize lastStepWithP.sizeR lastStepWithP.sizeP];
+            indexP = sum(stepSizes(1:2))+1:sum(stepSizes);
+            gramA = lastStepWithP.gramA;
+            gramB = lastStepWithP.gramB;
+            gramXAP = mygather(full(lastStepWithP.X'*lastStepWithP.AP));
+            gramA(1:blockSize,indexP) = gramXAP;
+            gramA(indexP,1:blockSize) = gramXAP';
+            if isempty(operatorB)
+                gramXBP = mygather(full(lastStepWithP.X'*lastStepWithP.P));
+            else
+                gramXBP = mygather(full(lastStepWithP.X'*lastStepWithP.BP));
+            end
+            gramB(1:blockSize,indexP) = gramXBP;
+            gramB(indexP,1:blockSize) = gramXBP';
+            [cholGramB,cholFlagGramB] = chol(gramB);
+            if cholFlagGramB ~= 0
+                lastStepWithP = [];
+                continue
+            end
+            [coordX,lambda] = rayleigh_ritz(gramA,cholGramB,blockSize);
+            coordR = coordX(blockSize+1:indexP(1)-1,:);
+            coordP = coordX(indexP,:);
+            blockVectorP = lastStepWithP.R*coordR + lastStepWithP.P*coordP;
+            blockVectorAP = lastStepWithP.AR*coordR + lastStepWithP.AP*coordP;
+            blockVectorX = lastStepWithP.X*coordX(1:blockSize,:) + blockVectorP;
+            blockVectorAX = lastStepWithP.AX*coordX(1:blockSize,:) + ...
+                blockVectorAP;
+            if ~isempty(operatorB)
+                blockVectorBP = lastStepWithP.BR*coordR + ...
+                    lastStepWithP.BP*coordP;
+                blockVectorBX = lastStepWithP.BX*coordX(1:blockSize,:) + ...
+                    blockVectorBP;
+            end
+            lambdaHistory(1:blockSize,iterationNumber) = mygather(lambda);
+            %the columns that the residuals of the discarded X marked as
+            %converged are checked again for the new X
+            activeMask = lastStepWithP.activeMask;
+            lastStepWithP = [];
+            useOldBlockXP = true;
+            clear gramA gramB cholGramB coordX coordR coordP gramXAP gramXBP
+            if verbosityLevel
+                fprintf(['Step %i redone with X''*(A*P), as the residuals ',...
+                    'were not full rank \n'],iterationNumber-1);
+            end
+        elseif residualPass == 3
             if verbosityLevel
                 fprintf(['Restart on step %i with A*X and B*X recomputed, ',...
                     'as the residuals were not full rank \n'],iterationNumber);
@@ -844,6 +940,7 @@ for iterationNumber=1:maxIterations+1
                 end
             end
             residualRefreshed = 1;
+            useOldBlockXP = true; %as after a redo in pass 2
         end
         %Computing all residuals
         if isempty(operatorB)
@@ -910,7 +1007,7 @@ for iterationNumber=1:maxIterations+1
         residualNormsHistory(1:blockSize,iterationNumber) = ...
             mygather(residualNorms);
     
-        if residualPass == 1
+        if residualPass <= 2 %in pass 2, for the X of the redone step
             %index antifreeze
             activeMask = full(residualNorms > residualTolerance) & activeMask;
             %activeMask = full(residualNorms > residualTolerance);
@@ -973,8 +1070,8 @@ for iterationNumber=1:maxIterations+1
             [gramRBR,cholFlag]=chol(gramRBR);
             if  cholFlag == 0
                 blockVectorR(:,activeMask) = blockVectorR(:,activeMask)/gramRBR;
-            elseif residualPass == 1
-                continue %retry with A*X recomputed
+            elseif residualPass < 3
+                continue %redo the previous step, or retry with A*X recomputed
             else
                 warning('BLOPEX:lobpcg:ResidualNotFullRank',...
                     'The residual is not full rank.');
@@ -999,8 +1096,8 @@ for iterationNumber=1:maxIterations+1
                     blockVectorR(:,activeMask)/gramRBR;
                 blockVectorBR(:,activeMask) = ...
                     blockVectorBR(:,activeMask)/gramRBR;
-            elseif residualPass == 1
-                continue %retry with A*X and B*X recomputed
+            elseif residualPass < 3
+                continue %redo the previous step, or recompute A*X and B*X
             else
                 warning('BLOPEX:lobpcg:ResidualNotFullRankOrElse',...
                     ['The residual is not full rank or/and operatorB ',...
@@ -1222,7 +1319,20 @@ for iterationNumber=1:maxIterations+1
     for cond_try=1:2           %cond_try == 2 when restart
         
         if ~restart
-            gramXAP=mygather(full(blockVectorAX'*blockVectorP(:,activeMask)));
+            %Right after a redo of the previous step, or a recomputation of
+            %A*X and B*X, because the residuals lost rank: use X'*(A*P) and
+            %X'*(B*P) once more, as in the redo, to keep the iterations off
+            %the path on which the residuals turned nearly parallel (see
+            %pass 2 of the residuals). Using them for more steps let the Ritz
+            %values fall further below the smallest eigenvalue in single on
+            %the Sakurai matrix, without fewer early stops
+            useOldBlockThisStep = useOldBlockXP;
+            useOldBlockXP = false;
+            if useOldBlockThisStep
+                gramXAP=mygather(full(blockVectorX'*blockVectorAP(:,activeMask)));
+            else
+                gramXAP=mygather(full(blockVectorAX'*blockVectorP(:,activeMask)));
+            end
             gramRAP=mygather(full(blockVectorAR(:,activeMask)'*...
                 blockVectorP(:,activeMask)));
             gramPAP=mygather(full(blockVectorAP(:,activeMask)'*...
@@ -1264,7 +1374,13 @@ for iterationNumber=1:maxIterations+1
                 gramRBP=mygather(full(blockVectorR(:,activeMask)'*...
                     blockVectorP(:,activeMask)));
             else
-                gramXBP=mygather(full(blockVectorBX'*blockVectorP(:,activeMask)));
+                if useOldBlockThisStep
+                    gramXBP=mygather(full(blockVectorX'*...
+                        blockVectorBP(:,activeMask)));
+                else
+                    gramXBP=mygather(full(blockVectorBX'*...
+                        blockVectorP(:,activeMask)));
+                end
                 gramRBP=mygather(full(blockVectorBR(:,activeMask)'*...
                     blockVectorP(:,activeMask)));
                 %or blockVectorR(:,activeMask)'*blockVectorBP(:,activeMask);
@@ -1380,6 +1496,26 @@ for iterationNumber=1:maxIterations+1
     % main, lines 881-913), with ascending lambda and gramB-orthonormal coordX
     [coordX,lambda]=rayleigh_ritz(gramA,cholGramB,blockSize);
     
+    %Keep the inputs of this Rayleigh-Ritz step if it used P, to redo it
+    %with X'*(A*P) and X'*(B*P) should the next residuals not be full rank
+    %(see pass 2 of the residuals). MATLAB and Octave copy arrays only when
+    %they change, and the code below assigns new values to all these
+    %variables, so keeping them costs only the memory of the blocks of one
+    %more step
+    if restart
+        lastStepWithP = [];
+    else
+        lastStepWithP = struct('iteration',iterationNumber,...
+            'activeMask',activeMask,'sizeR',activeRSize,'sizeP',activePSize,...
+            'gramA',gramA,'gramB',gramB,'X',blockVectorX,'AX',blockVectorAX,...
+            'R',blockVectorR(:,activeMask),'AR',blockVectorAR(:,activeMask),...
+            'P',blockVectorP(:,activeMask),'AP',blockVectorAP(:,activeMask));
+        if ~isempty(operatorB)
+            lastStepWithP.BX = blockVectorBX;
+            lastStepWithP.BR = blockVectorBR(:,activeMask);
+            lastStepWithP.BP = blockVectorBP(:,activeMask);
+        end
+    end
     clear gramA gramB cholGramB
     
     if issparse(blockVectorX)
@@ -1622,9 +1758,13 @@ end
 
 function skewed = is_skewed(gram)
 %IS_SKEWED True if the Gram matrix gram of a Hermitian operator is not
-%Hermitian beyond sqrt(eps), relative to the norm of its Hermitian part.
-skewed = norm(gram-gram','fro') > ...
-    sqrt(eps(class(gram)))*norm(gram+gram','fro');
+%Hermitian beyond sqrt(eps), relative to the norm of its Hermitian part,
+%both in the Frobenius norm. As norm(gram+gram','fro')^2 equals
+%4*norm(gram,'fro')^2-norm(gram-gram','fro')^2, this needs only one
+%temporary and two norms, the cheapest test in MATLAB and Octave.
+skew = gram - gram';
+e = eps(class(gram));
+skewed = norm(skew,'fro')^2*(1+e) > 4*e*norm(gram,'fro')^2;
 end
 
 function [coord,lambda] = rayleigh_ritz(gramA,cholB,count)
