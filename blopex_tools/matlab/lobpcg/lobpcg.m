@@ -215,10 +215,11 @@ function [blockVectorX,lambda,varargout] = ...
 % The directions P are dropped once P'*(A*P) or P'*(B*P), with A*P and
 % B*P updated by the recurrence, is not Hermitian, which past stagnation
 % kept the Rayleigh-Ritz step from giving Ritz values below the exact ones.
-% If the residuals are not full rank, the previous Rayleigh-Ritz step is
-% redone with X'*(A*P) and X'*(B*P) as the blocks of X and P in its Gram
-% matrices, and if they are still not full rank, A*X and B*X are
-% recomputed, and the residuals from them, before the iterations stop.
+% If the residuals are not full rank, the last Rayleigh-Ritz step that
+% used P, at most 3 steps back, is redone with X'*(A*P) and X'*(B*P) as the
+% blocks of X and P in its Gram matrices, and if they are still not full
+% rank, A*X and B*X are recomputed, and the residuals from them, before the
+% iterations stop.
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
@@ -823,9 +824,10 @@ for iterationNumber=1:maxIterations+1
     %         bsxfun(@times,blockVectorBX(:,activeMask),lambda(activeMask)');
     %     end
     
-    %If the residuals are not full rank, pass 2 below redoes the previous
-    %Rayleigh-Ritz step with the blocks X'*(A*P) and X'*(B*P), and computes
-    %the residuals of its new X (see there). If these are not full rank
+    %If the residuals are not full rank, pass 2 below redoes the last
+    %Rayleigh-Ritz step that used P, at most 3 steps back, with the blocks
+    %X'*(A*P) and X'*(B*P), and computes the residuals of its new X (see
+    %there). If these are not full rank
     %either, pass 3 recomputes A*X and B*X, and the residuals from them,
     %and drops P in this step: the residuals computed from A*X and B*X
     %updated by the recurrence can be nearly dependent near attainable
@@ -837,8 +839,9 @@ for iterationNumber=1:maxIterations+1
     stopIterations = false;
     for residualPass = 1:3
         if residualPass == 2
-            %Redo the previous Rayleigh-Ritz step, with P, as SciPy computed it
-            %before scipy#27325, and compute the residuals of its new X.
+            %Redo the last Rayleigh-Ritz step that used P, at most 3 steps
+            %back, as SciPy computed it before scipy#27325, and compute the
+            %residuals of its new X.
             %
             %Why this works. The blocks (A*X)'*P and (B*X)'*P of the Gram
             %matrices (see gramXAP and gramXBP below) keep the rows of X
@@ -865,16 +868,25 @@ for iterationNumber=1:maxIterations+1
             %Ritz values below the smallest eigenvalue in single, in most
             %runs on the Sakurai matrix. So they are used only to redo the
             %step that produced the dependent residuals, and in the next step
-            %with P (see useOldBlockXP below). This removed every early stop
-            %in those 28 runs, with eigenvalues as accurate as in the runs
-            %without a stop, and kept the other results tested at the same
-            %accuracy. The redo needs no products by operatorA, operatorB or
-            %operatorT: the inputs of the step are kept (see lastStepWithP).
+            %with P (see useOldBlockXP below). P, built from the residuals,
+            %often loses rank first: its Cholesky factorization fails a step
+            %or two earlier, and those steps drop P. So the redo goes back to
+            %the last step that used P, discarding the steps without P after
+            %it, though not more than 3 steps back, as these steps still
+            %count toward maxIterations. In SciPy, over 800 runs of that
+            %problem (50 starts, 4 dtypes, 4 OpenBLAS kernels), the early
+            %stops fell from 29 without a redo to 3 with a redo of the
+            %previous step only, and to none with this; in lobpcg.m, a redo
+            %of the previous step removed the stops in the 28 runs above. The
+            %eigenvalues were as accurate as in the runs without a stop, and
+            %the other results tested kept the same accuracy. The redo needs
+            %no products by operatorA, operatorB or operatorT: the inputs of
+            %the step are kept (see lastStepWithP).
             %With constraints, the redo is skipped and pass 3 follows: the
             %new X would also need the projections that follow the update of
             %X below
             if isempty(lastStepWithP) || ...
-                    lastStepWithP.iteration ~= iterationNumber-1 || ...
+                    iterationNumber - lastStepWithP.iteration > 3 || ...
                     hasConstraints
                 continue
             end
@@ -915,13 +927,14 @@ for iterationNumber=1:maxIterations+1
             %the columns that the residuals of the discarded X marked as
             %converged are checked again for the new X
             activeMask = lastStepWithP.activeMask;
+            if verbosityLevel
+                fprintf(['Step %i redone with X''*(A*P), as the residuals ',...
+                    'were not full rank on step %i \n'],...
+                    lastStepWithP.iteration,iterationNumber);
+            end
             lastStepWithP = [];
             useOldBlockXP = true;
             clear gramA gramB cholGramB coordX coordR coordP gramXAP gramXBP
-            if verbosityLevel
-                fprintf(['Step %i redone with X''*(A*P), as the residuals ',...
-                    'were not full rank \n'],iterationNumber-1);
-            end
         elseif residualPass == 3
             if verbosityLevel
                 fprintf(['Restart on step %i with A*X and B*X recomputed, ',...
@@ -1497,14 +1510,13 @@ for iterationNumber=1:maxIterations+1
     [coordX,lambda]=rayleigh_ritz(gramA,cholGramB,blockSize);
     
     %Keep the inputs of this Rayleigh-Ritz step if it used P, to redo it
-    %with X'*(A*P) and X'*(B*P) should the next residuals not be full rank
-    %(see pass 2 of the residuals). MATLAB and Octave copy arrays only when
+    %with X'*(A*P) and X'*(B*P) should the residuals not be full rank within
+    %the next 3 steps (see pass 2 of the residuals); a step without P keeps
+    %those of the last step with P. MATLAB and Octave copy arrays only when
     %they change, and the code below assigns new values to all these
     %variables, so keeping them costs only the memory of the blocks of one
     %more step
-    if restart
-        lastStepWithP = [];
-    else
+    if ~restart
         lastStepWithP = struct('iteration',iterationNumber,...
             'activeMask',activeMask,'sizeR',activeRSize,'sizeP',activePSize,...
             'gramA',gramA,'gramB',gramB,'X',blockVectorX,'AX',blockVectorAX,...
