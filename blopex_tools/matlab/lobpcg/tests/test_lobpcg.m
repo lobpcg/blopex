@@ -747,9 +747,10 @@ function test_residual_refresh_single
     % Near attainable accuracy in single, the residuals computed from the
     % recurrence-updated A*X can be nearly dependent, and their Cholesky
     % factorization then fails; lobpcg.m recomputes A*X and the residuals
-    % instead of stopping. Without that, this run stopped after about 230
-    % of 2000 steps, with relative eigenvalue errors of 0.9 in MATLAB and 3
-    % in GNU Octave; with it, all steps ran, with errors of 1e-3 to 2e-3.
+    % instead of stopping. Before this retry was added, this run stopped
+    % after about 230 of 2000 steps, with relative eigenvalue errors of 0.9
+    % in MATLAB and 3 in GNU Octave; with it, all steps ran, with errors of
+    % 1e-3 to 2e-3.
     n = 50;
     m = 3;
     maxIterations = 2000;

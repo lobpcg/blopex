@@ -47,15 +47,15 @@ function results = benchmark_lobpcg_constraints(gridSizes2D, gridSizes3D, ...
 %   overwritten automatically, identical reference and diff paths are
 %   rejected, and reference cases are matched on full configuration metadata.
 %
-%   Windows PowerShell with MATLAB:
+%   Windows PowerShell with MATLAB, from the root of the repository:
 %       & 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
-%         -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
+%         -sd 'blopex_tools\matlab\lobpcg\benchmarks' `
 %         -batch 'benchmark_lobpcg_constraints'
 %
-%   Windows PowerShell with Octave:
+%   Windows PowerShell with Octave, from the root of the repository:
 %       & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
 %         --quiet `
-%         --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/benchmarks' `
+%         --path 'blopex_tools/matlab/lobpcg/benchmarks' `
 %         --eval 'benchmark_lobpcg_constraints'
 
 if nargin < 1 || isempty(gridSizes2D)

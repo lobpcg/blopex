@@ -216,7 +216,10 @@ function [blockVectorX,lambda,varargout] = ...
 % B*P updated by the recurrence, is not Hermitian, which past stagnation
 % kept the Rayleigh-Ritz step from giving Ritz values below the exact ones.
 % If the residuals are not full rank, A*X and B*X are recomputed, and the
-% residuals from them, before the iterations stop.
+% residuals from them. If these are still numerically dependent, also by
+% the rcond of their Cholesky factor, the iterations go on with the
+% independent directions of the residuals, and stop only if none is left;
+% dependent directions P are reduced in the same way.
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %

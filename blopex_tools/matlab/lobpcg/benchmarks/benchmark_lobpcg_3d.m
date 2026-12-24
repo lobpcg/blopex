@@ -48,15 +48,15 @@ function benchmark = benchmark_lobpcg_3d(gridShape, blockSize, tolerance, ...
 %   MATLAB:
 %       benchmark = benchmark_lobpcg_3d();
 %
-%   Windows PowerShell with MATLAB:
+%   Windows PowerShell with MATLAB, from the root of the repository:
 %       & 'C:\Program Files\MATLAB\R2026b\bin\matlab.exe' `
-%         -sd 'C:\Users\uurun\Documents\GitHub\blopex\blopex_tools\matlab\lobpcg\benchmarks' `
+%         -sd 'blopex_tools\matlab\lobpcg\benchmarks' `
 %         -batch 'benchmark_lobpcg_3d'
 %
-%   Windows PowerShell with Octave:
+%   Windows PowerShell with Octave, from the root of the repository:
 %       & 'C:\Program Files\GNU Octave\Octave-10.2.0\mingw64\bin\octave-cli.exe' `
 %         --quiet `
-%         --path 'C:/Users/uurun/Documents/GitHub/blopex/blopex_tools/matlab/lobpcg/benchmarks' `
+%         --path 'blopex_tools/matlab/lobpcg/benchmarks' `
 %         --eval 'benchmark_lobpcg_3d'
 
 if nargin < 2 || isempty(blockSize)
