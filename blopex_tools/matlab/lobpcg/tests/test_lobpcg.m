@@ -77,8 +77,11 @@ function test_lobpcg
         run_case('reports incomplete convergence', @test_incomplete_convergence), ...
         run_case('tracks initial and final history endpoints', @test_history_endpoints), ...
         run_case('ends histories with the postprocessing step', @test_history_ends_with_postprocessing), ...
-        run_case('warns for rank-deficient residuals', @test_rank_deficient_residual), ...
+        run_case('goes on with rank-deficient residuals', @test_rank_deficient_residual), ...
         run_case('recomputes A*X for nearly dependent residuals in single', @test_residual_refresh_single), ...
+        run_case('goes on when the 1-D Laplacian runs out of space', @test_laplacian_coordinate_start), ...
+        run_case('goes on when a perturbed projector runs out of space', @test_perturbed_projector), ...
+        run_case('goes on out of space with constraints', @test_perturbed_projector_constraints), ...
         run_case('uses explicit Gram matrices near convergence', @test_explicit_gram_path), ...
         run_case('returns histories and produces diagnostics', @test_histories_and_diagnostics), ...
         run_case('reports sparse-constraint mismatch', @test_sparsity_warning), ...
@@ -715,12 +718,29 @@ function test_rank_deficient_residual
     [initialVectors, operatorA] = makeProblemData();
     tolerance = C.standardTolerance;
     maxIterations = C.residualRankMaxIterations;
-    quiet = C.quiet;
-    % The preconditioner deliberately collapses all residual columns to rank one.
-    assertWarningId(@() lobpcg(initialVectors, operatorA, [], ...
-        @rank_deficient_preconditioner, tolerance, ...
-        maxIterations, quiet), ...
-        'BLOPEX:lobpcg:ResidualNotFullRank');
+    % The preconditioner deliberately collapses all residual columns to
+    % rank one: lobpcg.m goes on with the one direction left, gh-27325,
+    % instead of stopping with the warning ResidualNotFullRank. Every trial
+    % subspace contains the iterates, so the Ritz values do not increase.
+    warningState = warning;
+    [previousWarningMessage, previousWarningId] = lastwarn;
+    cleanup = onCleanup(@() restore_warning_state(warningState, ...
+        previousWarningMessage, previousWarningId));
+    if exist('OCTAVE_VERSION', 'builtin') ~= 0
+        mean(1);
+    end
+    lastwarn('', '');
+    [~, ~, ~, lambdaHistory] = lobpcg(initialVectors, operatorA, [], ...
+        @rank_deficient_preconditioner, tolerance, maxIterations, C.quiet);
+    [~, warningId] = lastwarn;
+    assert(~strcmp(warningId, 'BLOPEX:lobpcg:ResidualNotFullRank'), ...
+        'lobpcg stopped with the warning %s.', warningId);
+    assert(size(lambdaHistory, 2) == maxIterations + 2, ...
+        'The iterations stopped after %d of %d steps.', ...
+        size(lambdaHistory, 2) - 2, maxIterations);
+    assert(all(all(diff(lambdaHistory, 1, 2) <= ...
+        1e-10 * max(abs(lambdaHistory(:))))), 'The Ritz values increased.');
+    clear cleanup
 end
 
 function test_residual_refresh_single
@@ -744,6 +764,117 @@ function test_residual_refresh_single
     assert(valueError <= 1e-2, ...
         'Sakurai(n=%d) in single: relative eigenvalue error %.3e.', ...
         n, valueError);
+end
+
+function test_laplacian_coordinate_start
+    % As test_laplacian_coordinate_start in SciPy. From the first k
+    % coordinate vectors, the residuals of the 1-D Laplacian are all
+    % multiples of the next coordinate vector, so not full rank, and the
+    % iterates gain one coordinate vector per step: lobpcg.m runs out of
+    % space, and must go on in the space that is left.
+    n = 100;
+    operatorA = 2 * eye(n) - diag(ones(n - 1, 1), 1) - ...
+        diag(ones(n - 1, 1), -1);
+    failures = {};
+    for blockSize = 2:4
+        exactValues = 2 - 2 * cos(pi * (1:blockSize)' / (n + 1));
+        [values, failureFlag, warningId] = run_recording_last_warning( ...
+            eye(n, blockSize), operatorA, 1e-6, 1000);
+        valueError = max(abs(values - exactValues) ./ exactValues);
+        if failureFlag ~= 0 || ~(valueError <= 1e-6)
+            failures{end + 1} = sprintf(['k = %d: failureFlag %d, ', ...
+                'relative eigenvalue error %.1e, last warning ''%s'''], ...
+                blockSize, failureFlag, valueError, warningId); %#ok<AGROW>
+        end
+    end
+    assert(isempty(failures), '%s', strjoin(failures, sprintf('\n')));
+end
+
+function test_perturbed_projector
+    % As test_perturbed_projector in SciPy: an orthogonal projector with
+    % its spectrum spread by epsilon, d eigenvalues in (0, epsilon] and
+    % n - d in (1, 1 + epsilon]. Once the k iterates lie in the invariant
+    % subspace of the d smallest, so do the residuals, orthogonal to the
+    % iterates: they span at most d - k < k directions. From the 'cluster'
+    % start, in that subspace, this holds at the first step; from the
+    % 'generic' start, a few steps later. lobpcg.m runs out of space, and
+    % must go on in the space that is left and return accurate eigenvalues.
+    n = 100;
+    i = (1:n)';
+    % The orthogonal matrix of the discrete sine transform DST-I.
+    V = sqrt(2 / (n + 1)) * sin(pi * (i * i') / (n + 1));
+    cases = {1e-4, 4, 5, 'cluster'; 1e-4, 4, 6, 'cluster'; ...
+        1e-6, 3, 5, 'cluster'; 1e-6, 4, 6, 'generic'};
+    failures = {};
+    for c = 1:size(cases, 1)
+        [epsilon, blockSize, d, start] = cases{c, :};
+        lam = [epsilon * (1:d)' / d; 1 + epsilon * (1:n - d)' / (n - d)];
+        operatorA = V * diag(lam) * V';
+        operatorA = (operatorA + operatorA') / 2;
+        if strcmp(start, 'cluster')
+            initialVectors = V(:, 1:d) * sin((1:d)' * (1:blockSize) + 3);
+        else
+            initialVectors = sin(i * (1:blockSize) + 3);
+        end
+        [values, failureFlag, warningId] = run_recording_last_warning( ...
+            initialVectors, operatorA, 1e-10, 100);
+        exactValues = lam(1:blockSize);
+        valueError = max(abs(values - exactValues) ./ exactValues);
+        if failureFlag ~= 0 || ~(valueError <= 1e-6)
+            failures{end + 1} = sprintf(['epsilon %.0e, k = %d, d = %d, ', ...
+                '%s start: failureFlag %d, relative eigenvalue error %.1e, ', ...
+                'last warning ''%s'''], epsilon, blockSize, d, start, ...
+                failureFlag, valueError, warningId); %#ok<AGROW>
+        end
+    end
+    assert(isempty(failures), '%s', strjoin(failures, sprintf('\n')));
+end
+
+function test_perturbed_projector_constraints
+    % As test_perturbed_projector_constraints in SciPy: two cases of
+    % test_perturbed_projector with constraints Y, two eigenvectors of the
+    % cluster near 1, so the k smallest eigenvalues stay, with or without
+    % operatorB = 2*I. The residuals and directions that lobpcg.m keeps
+    % when they are numerically dependent are then projected onto the
+    % operatorB-orthogonal complement of Y again, gh-27325.
+    n = 100;
+    i = (1:n)';
+    V = sqrt(2 / (n + 1)) * sin(pi * (i * i') / (n + 1));
+    cases = {1e-4, 4, 5, 'cluster'; 1e-6, 4, 6, 'generic'};
+    failures = {};
+    for c = 1:size(cases, 1)
+        [epsilon, blockSize, d, start] = cases{c, :};
+        lam = [epsilon * (1:d)' / d; 1 + epsilon * (1:n - d)' / (n - d)];
+        operatorA = V * diag(lam) * V';
+        operatorA = (operatorA + operatorA') / 2;
+        if strcmp(start, 'cluster')
+            initialVectors = V(:, 1:d) * sin((1:d)' * (1:blockSize) + 3);
+        else
+            initialVectors = sin(i * (1:blockSize) + 3);
+        end
+        constraints = V(:, d + 1:d + 2);
+        for scale = [1, 2]
+            if scale == 1
+                operatorB = [];
+            else
+                operatorB = scale * eye(n);
+            end
+            [vectors, values, failureFlag, warningId] = ...
+                run_constrained_recording_last_warning(initialVectors, ...
+                operatorA, operatorB, constraints, 1e-10, 100);
+            exactValues = lam(1:blockSize) / scale;
+            valueError = max(abs(values - exactValues) ./ exactValues);
+            leak = max(max(abs(constraints' * (scale * vectors))));
+            if failureFlag ~= 0 || ~(valueError <= 1e-6) || ~(leak <= 1e-12)
+                failures{end + 1} = sprintf(['epsilon %.0e, k = %d, ', ...
+                    'd = %d, %s start, B = %d*I: failureFlag %d, ', ...
+                    'relative eigenvalue error %.1e, constraint leak %.1e, ', ...
+                    'last warning ''%s'''], epsilon, blockSize, d, start, ...
+                    scale, failureFlag, valueError, leak, warningId); %#ok<AGROW>
+            end
+        end
+    end
+    assert(isempty(failures), '%s', strjoin(failures, sprintf('\n')));
 end
 
 function test_explicit_gram_path
@@ -1847,6 +1978,51 @@ end
 function restore_warning_state(warningState, warningMessage, warningId)
     warning(warningState);
     lastwarn(warningMessage, warningId);
+end
+
+function [values, failureFlag, warningId] = run_recording_last_warning( ...
+        initialVectors, operatorA, tolerance, maxIterations)
+    % The sorted eigenvalues, failureFlag, and the identifier of the last
+    % warning of one lobpcg run; the caller's lastwarn state is preserved.
+    warningState = warning;
+    [previousWarningMessage, previousWarningId] = lastwarn;
+    cleanup = onCleanup(@() restore_warning_state(warningState, ...
+        previousWarningMessage, previousWarningId));
+    if exist('OCTAVE_VERSION', 'builtin') ~= 0
+        mean(1);
+    end
+    lastwarn('', '');
+    [~, values, failureFlag] = lobpcg(initialVectors, operatorA, ...
+        tolerance, maxIterations, C.quiet);
+    [~, warningId] = lastwarn;
+    values = sort(real(values(:)));
+    clear cleanup
+end
+
+function [vectors, values, failureFlag, warningId] = ...
+        run_constrained_recording_last_warning(initialVectors, operatorA, ...
+        operatorB, constraints, tolerance, maxIterations)
+    % As run_recording_last_warning, with constraints, and operatorB unless
+    % it is empty; also returns the eigenvectors, in the order of values.
+    warningState = warning;
+    [previousWarningMessage, previousWarningId] = lastwarn;
+    cleanup = onCleanup(@() restore_warning_state(warningState, ...
+        previousWarningMessage, previousWarningId));
+    if exist('OCTAVE_VERSION', 'builtin') ~= 0
+        mean(1);
+    end
+    lastwarn('', '');
+    if isempty(operatorB)
+        [vectors, values, failureFlag] = lobpcg(initialVectors, operatorA, ...
+            constraints, tolerance, maxIterations, C.quiet);
+    else
+        [vectors, values, failureFlag] = lobpcg(initialVectors, operatorA, ...
+            operatorB, constraints, tolerance, maxIterations, C.quiet);
+    end
+    [~, warningId] = lastwarn;
+    [values, order] = sort(real(values(:)));
+    vectors = vectors(:, order);
+    clear cleanup
 end
 
 function output = captureSolverOutput(action)
